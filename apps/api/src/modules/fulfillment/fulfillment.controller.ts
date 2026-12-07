@@ -23,8 +23,8 @@ export class FulfillmentController {
     const order = await scopedOrder(db, req.user, key);
     const allocations = (
       await db.query(
-        `SELECT a.id,a.batch_id,a.issue_id,a.quantity,a.shipped,b.code AS batch_code,b.species,p.name AS plot_name,q.description AS specification
-      FROM allocations a JOIN order_lines l ON l.id=a.order_line_id JOIN quote_lines q ON q.id=l.quote_line_id JOIN batches b ON b.id=a.batch_id JOIN plots p ON p.id=b.plot_id WHERE l.order_id=$1 ORDER BY b.code`,
+        `SELECT a.id,a.batch_id,a.issue_id,a.quantity,a.shipped,b.code AS batch_code,b.species,p.name AS plot_name,q.description AS specification,l.planned_arrival_on::text,q.spec->>'min_root_ball_cm' AS min_root_ball_cm
+      FROM allocations a JOIN order_lines l ON l.id=a.order_line_id JOIN quote_lines q ON q.id=l.quote_line_id JOIN batches b ON b.id=a.batch_id JOIN plots p ON p.id=b.plot_id WHERE l.order_id=$1 ORDER BY l.planned_arrival_on,b.code`,
         [key],
       )
     ).rows;

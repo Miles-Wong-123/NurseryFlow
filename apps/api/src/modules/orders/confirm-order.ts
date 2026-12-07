@@ -85,13 +85,19 @@ export async function confirmOrder(req: Request, b: Payload, key: string) {
         fail("每个报价苗木行须完整分配");
       const line = (
         await c.query(
-          "INSERT INTO order_lines(order_id,quote_line_id,quantity,unit_price_cents,tax_bps) VALUES($1,$2,$3,$4,$5) RETURNING id",
+          "INSERT INTO order_lines(order_id,quote_line_id,quantity,unit_price_cents,tax_bps) VALUES($1,$2,$3,$4,$5) RETURNING id, planned_arrival_on::text",
           [order.id, l.id, l.quantity, l.unit_price_cents, l.tax_bps],
         )
       ).rows[0];
       for (const p of plans) {
         const batch = await stock(c, p.batchId);
-        await eligible(c, batch, l.spec, l.inquiry_line_id, delivery);
+        await eligible(
+          c,
+          batch,
+          l.spec,
+          l.inquiry_line_id,
+          line.planned_arrival_on,
+        );
         if (p.reservationId) {
           const changed = await c.query(
             `UPDATE reservations SET status='converted' WHERE id=$1 AND inquiry_line_id=$2 AND batch_id=$3 AND quantity=$4 AND status='active' AND expires_at>clock_timestamp() RETURNING id`,

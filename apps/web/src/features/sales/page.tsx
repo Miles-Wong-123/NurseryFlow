@@ -1,3 +1,4 @@
+import { BudgetComparison } from "./budget-comparison";
 import { ProjectInquiry } from "./project-inquiry";
 import { ProjectQuotes } from "./project-quotes";
 import { useState } from "react";
@@ -280,6 +281,11 @@ export default function SalesPage({ user }: { user: User }) {
                     openCsv={() => setCsv(true)}
                   />
                 ),
+              },
+              {
+                key: "budgets",
+                label: "报前测算",
+                children: <BudgetComparison p={p} user={user} />,
               },
               {
                 key: "quotes",

@@ -8,7 +8,7 @@ export async function publicQuoteLines(
   const { rows } = await db.query(
     `SELECT description,quantity,CASE WHEN kind='tree' THEN '株' ELSE '项' END AS quantity_unit,unit_price_cents,tax_bps,net_cents,total_cents,
     spec->>'species' AS species,spec->>'measurement' AS measurement,spec->>'min_size' AS minimum,
-    spec->>'max_size' AS maximum,spec->>'unit' AS unit,spec->>'tree_shape' AS tree_shape,spec->>'delivery_date' AS delivery_date
+    spec->>'max_size' AS maximum,spec->>'unit' AS unit,spec->>'min_crown_m' AS min_crown_m,spec->>'min_height_m' AS min_height_m,spec->>'min_root_ball_cm' AS min_root_ball_cm,spec->>'tree_shape' AS tree_shape,spec->>'delivery_date' AS delivery_date
     FROM quote_lines WHERE quote_id=$1 ORDER BY position`,
     [quoteId],
   );
@@ -24,8 +24,12 @@ export async function publicQuoteLines(
       ? [
           basis[l.measurement],
           l.minimum + "–" + l.maximum + " " + l.unit,
+          l.min_crown_m && "冠幅 ≥ " + l.min_crown_m + " m",
+          l.min_height_m && "株高 ≥ " + l.min_height_m + " m",
+          l.min_root_ball_cm &&
+            "土球直径 ≥ " + l.min_root_ball_cm + " cm（出圃实测）",
           l.tree_shape,
-          l.delivery_date,
+          l.delivery_date && "到场 " + l.delivery_date,
         ]
           .filter(Boolean)
           .join(" · ")

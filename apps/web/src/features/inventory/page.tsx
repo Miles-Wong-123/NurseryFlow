@@ -35,6 +35,11 @@ import {
   useLoad,
   yuan,
 } from "../../shared/record-forms";
+import {
+  demandSpecification,
+  measuredSpecification,
+} from "../../shared/tree-specifications";
+
 export default function InventoryPage({ user }: { user: User }) {
   const { id } = useParams(),
     nav = useNavigate(),
@@ -131,6 +136,11 @@ export default function InventoryPage({ user }: { user: User }) {
         photoTakenOn: today(),
         diameterBasis: task?.measurement ?? b.diameter_basis ?? "dbh",
         diameter: b.diameter,
+        diameterMax: b.diameter_max,
+        crownMinM: b.crown_min_m,
+        crownMaxM: b.crown_max_m,
+        heightMinM: b.height_min_m,
+        plannedRootBallCm: b.planned_root_ball_cm,
         unit: task?.unit ?? b.unit ?? "cm",
         treeShape: b.tree_shape,
         observedQuantity: b.on_hand,
@@ -159,7 +169,7 @@ export default function InventoryPage({ user }: { user: User }) {
         },
         {
           key: "diameter",
-          label: "实测规格值",
+          label: "实测规格值（范围填下限）",
           type: "number",
           min: 0.01,
           step: 0.01,
@@ -169,6 +179,46 @@ export default function InventoryPage({ user }: { user: User }) {
           label: "规格单位",
           type: "select",
           options: opt({ cm: "厘米（cm）", m: "米（m）" }),
+        },
+        {
+          key: "diameterMax",
+          label: "实测规格上限（单值可留空）",
+          type: "number",
+          step: 0.01,
+          min: 0.01,
+          required: false,
+        },
+        {
+          key: "crownMinM",
+          label: "冠幅下限（m）",
+          type: "number",
+          step: 0.01,
+          min: 0.01,
+          required: task?.min_crown_m != null,
+        },
+        {
+          key: "crownMaxM",
+          label: "冠幅上限（m）",
+          type: "number",
+          step: 0.01,
+          min: 0.01,
+          required: false,
+        },
+        {
+          key: "heightMinM",
+          label: "最低株高（m）",
+          type: "number",
+          step: 0.01,
+          min: 0.01,
+          required: task?.min_height_m != null,
+        },
+        {
+          key: "plannedRootBallCm",
+          label: "计划起挖土球直径（cm）",
+          type: "number",
+          step: 0.1,
+          min: 0.1,
+          required: task?.min_root_ball_cm != null,
         },
         { key: "treeShape", label: "树形" },
         {
@@ -365,8 +415,7 @@ export default function InventoryPage({ user }: { user: User }) {
                   {task && (
                     <span>
                       销售请求复测 · {task.project_code} ·{" "}
-                      {basis[task.measurement]} {task.min_size}–{task.max_size}{" "}
-                      {task.unit} · {task.tree_shape || "不限树形"}
+                      {demandSpecification(task)}
                     </span>
                   )}
                   {edit && (
@@ -427,12 +476,11 @@ export default function InventoryPage({ user }: { user: User }) {
                     <List.Item>
                       <Space direction="vertical" size={2}>
                         <strong>
-                          {m.measured_on} · {basis[m.diameter_basis]}{" "}
-                          {m.diameter} {m.unit}
+                          {m.measured_on} · {measuredSpecification(m)}
                         </strong>
                         <span>
-                          {m.tree_shape} · 实测 {m.observed_quantity} 株，合格{" "}
-                          {m.qualified} 株 · {m.operator_name ?? "初始化"}
+                          实测 {m.observed_quantity} 株，合格 {m.qualified} 株 ·{" "}
+                          {m.operator_name ?? "初始化"}
                         </span>
                         {m.photo_id && (
                           <DocLink
@@ -546,8 +594,7 @@ export default function InventoryPage({ user }: { user: User }) {
                         </strong>
                       </Link>
                       <span>
-                        {r.plot_name} · {basis[r.diameter_basis] ?? "待测"}{" "}
-                        {r.diameter} {r.unit}{" "}
+                        {r.plot_name} · {measuredSpecification(r) || "待测"}{" "}
                         <Tag>
                           {r.paused
                             ? "暂停"
@@ -572,8 +619,8 @@ export default function InventoryPage({ user }: { user: User }) {
                   <List.Item>
                     <Space direction="vertical">
                       <strong>
-                        {t.project_code} · {t.species} · {basis[t.measurement]}{" "}
-                        {t.min_size}–{t.max_size} {t.unit}
+                        {t.project_code} · {t.species} ·{" "}
+                        {demandSpecification(t)}
                       </strong>
                       <span>
                         {t.tree_shape

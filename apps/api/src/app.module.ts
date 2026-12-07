@@ -17,6 +17,7 @@ import {
   PaymentController,
   CostsController,
 } from "./modules/finance/finance.controller";
+import { BudgetController } from "./modules/sales/budget.controller";
 import { HealthController } from "./modules/health/health.controller";
 import { WorkbenchController } from "./modules/workbench/workbench.controller";
 
@@ -30,6 +31,7 @@ import { WorkbenchController } from "./modules/workbench/workbench.controller";
     SalesController,
     InquiryController,
     QuotesController,
+    BudgetController,
     OrdersController,
     FulfillmentController,
     FinanceController,

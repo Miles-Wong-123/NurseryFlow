@@ -1,0 +1,87 @@
+{
+  "asOf": "2026-12-07",
+  "timeZone": "Asia/Shanghai",
+  "currency": "CNY",
+  "dataType": "simulated_scenarios",
+  "nursery": "华东样例苗圃",
+  "inventoryAsOf": "2026-12-05",
+  "inventoryRule": "每个场景从相同的初始库存独立开始。场景 05 中的两笔业务和到期释放依次执行。土球直径为计划起挖规格，出圃时复核。",
+  "inventory": [
+    { "batchId": "A12", "species": "朴树", "dbhCm": { "min": 12, "max": 12.9 }, "crownM": { "min": 2.7, "max": 3 }, "minHeightM": 4.5, "fullCrown": true, "plannedRootBallCm": 80, "inNursery": 40, "reserved": 6, "available": 34, "ownCostExTaxPerTree": 380 },
+    { "batchId": "B07", "species": "朴树", "dbhCm": { "min": 13, "max": 14 }, "crownM": { "min": 2.5, "max": 2.6 }, "minHeightM": 4.2, "fullCrown": true, "plannedRootBallCm": 70, "inNursery": 25, "reserved": 14, "available": 11, "ownCostExTaxPerTree": 380 },
+    { "batchId": "B09", "species": "朴树", "dbhCm": { "min": 10, "max": 11.9 }, "crownM": { "min": 2.2, "max": 2.4 }, "minHeightM": 3.5, "fullCrown": true, "plannedRootBallCm": 60, "inNursery": 55, "reserved": 0, "available": 55, "ownCostExTaxPerTree": 330 },
+    { "batchId": "C04", "species": "香樟", "dbhCm": { "min": 12, "max": 15 }, "crownM": { "min": 2.5, "max": 3 }, "minHeightM": 4, "fullCrown": true, "plannedRootBallCm": 80, "inNursery": 36, "reserved": 8, "available": 28, "ownCostExTaxPerTree": 450 }
+  ],
+  "scenarios": [
+    {
+      "id": "01-government",
+      "customerGroup": "政府绿化采购",
+      "customer": "某区园林绿化养护中心",
+      "operation": "市政道路补植",
+      "inquiry": "这次道路补植采购朴树 75 株。胸径 12–14 厘米，株高至少 4.5 米，冠幅至少 2.5 米，要求全冠，土球直径至少 80 厘米。含税到场单价上限 470 元，12 月 18 日前到指定道路。随车交苗木规格确认单，按现场验收合格数量结算。",
+      "items": [{ "id": "01-1", "species": "朴树", "quantity": 75, "dbhCm": { "min": 12, "max": 14 }, "minCrownM": 2.5, "minHeightM": 4.5, "requireFullCrown": true, "minRootBallCm": 80, "deliveryBy": "2026-12-18" }],
+      "terms": { "deliveryAddressLabel": "指定道路", "requiredDeliveryDocument": "苗木规格确认单", "settlementBasis": "现场验收合格数量" },
+      "pricing": { "deliveredUnitCapInclTax": 470, "nurseryUnitPriceExTax": 680, "nurseryUnitPriceIncludes": ["起挖", "装车"], "freightIncludedInNurseryUnitPrice": false },
+      "expected": { "preliminaryMatches": [{ "batchId": "A12", "quantity": 34, "pendingCheck": "出圃土球复核" }], "excluded": [{ "batchId": "B07", "available": 11, "reasons": ["最低株高不足", "计划土球直径不足"] }], "shortage": 41, "orderCapInclTax": 35250, "reviewRequired": ["供货缺口", "当前苗价超限", "出圃土球复核"] },
+      "marketReferences": ["jinan-2026-10"]
+    },
+    {
+      "id": "02-enterprise",
+      "customerGroup": "企业园区",
+      "customer": "某制造企业园区行政部",
+      "operation": "园区入口改造",
+      "inquiry": "园区入口改造要朴树 80 株，胸径 12–14 厘米、冠幅至少 2.5 米，12 月 14 日前要到。你们先看自己有多少，缺的可以帮忙找，但要同规格。栽植由我们施工队负责，请给一份只报现货和一份全部配齐的预算。",
+      "items": [{ "id": "02-1", "species": "朴树", "quantity": 80, "dbhCm": { "min": 12, "max": 14 }, "minCrownM": 2.5, "deliveryBy": "2026-12-14" }],
+      "terms": { "deliveryAddressLabel": "企业园区入口", "plantingBy": "客户施工队" },
+      "pricing": { "saleUnitPriceExTax": 680, "ownDiggingAndLoadingCostExTaxPerTree": 45, "outsideOffer": { "quantity": 35, "unitCostExTaxDeliveredToNursery": 800, "qualityAndDeliveryConfirmed": false }, "ownOnlyOutboundFreightExTax": 2500, "fullSupplyOutboundFreightExTax": 3900, "customerFreightEqualsActualCost": true },
+      "expected": { "allocations": [{ "batchId": "A12", "quantity": 34 }, { "batchId": "B07", "quantity": 11 }], "ownQuantity": 45, "shortage": 35, "ownOnlyQuoteExTax": 33100, "ownOnlyEstimatedGrossProfitExTax": 11475, "fullSupplyEstimateExTax": 58300, "fullSupplyEstimatedGrossProfitExTax": 7275, "fullSupplyProfitDifferenceExTax": -4200, "fullSupplyConditionalOnSupplier": true },
+      "marketReferences": ["xianning-2026-09"]
+    },
+    {
+      "id": "03-property",
+      "customerGroup": "小区物业",
+      "customer": "某住宅小区物业经理",
+      "operation": "小区空树穴补植",
+      "inquiry": "小区有一批空树穴要补，需朴树 24 株。胸径 10–12 厘米，冠幅至少 2.2 米，先发一组实拍给我们看。12 月 11 日前送到北门，车在门口交接，进小区和栽植由我们安排。麻烦分开报苗木款和送货费。",
+      "items": [{ "id": "03-1", "species": "朴树", "quantity": 24, "dbhCm": { "min": 10, "max": 12 }, "minCrownM": 2.2, "deliveryBy": "2026-12-11" }],
+      "terms": { "deliveryAddressLabel": "小区北门", "requestedRecentPhotos": true, "receiveAtGate": true, "onSiteMovingAndPlantingBy": "物业" },
+      "pricing": { "saleUnitPriceExTax": 500, "includesDiggingAndLoading": true, "truckCount": 1, "freightExTaxPerTruck": 1200 },
+      "expected": { "allocations": [{ "batchId": "B09", "quantity": 24 }], "shortage": 0, "plantsSubtotalExTax": 12000, "freightExTax": 1200, "quoteExTax": 13200, "deliveredUnitPriceExTax": 550 },
+      "marketReferences": ["xianning-2026-09"]
+    },
+    {
+      "id": "04-contractor",
+      "customerGroup": "园林工程承包商",
+      "customer": "某园林工程公司材料员",
+      "operation": "公园改造两批供苗",
+      "inquiry": "公园改造分两批要货。第一批香樟 28 株，胸径 12–15 厘米、冠幅至少 2.5 米，12 月 11 日到。第二批朴树 32 株，胸径 12–14 厘米、冠幅至少 2.7 米，12 月 15 日到。请按两行报价，含税到场，起挖、装车、运输、卸车及项目要求的随车资料都包含在内。栽植由我们负责。",
+      "items": [
+        { "id": "04-1", "shipmentNumber": 1, "species": "香樟", "quantity": 28, "dbhCm": { "min": 12, "max": 15 }, "minCrownM": 2.5, "deliveryOn": "2026-12-11", "deliveredUnitPriceInclTax": 710 },
+        { "id": "04-2", "shipmentNumber": 2, "species": "朴树", "quantity": 32, "dbhCm": { "min": 12, "max": 14 }, "minCrownM": 2.7, "deliveryOn": "2026-12-15", "deliveredUnitPriceInclTax": 940 }
+      ],
+      "terms": { "priceIncludes": ["苗木", "起挖", "装车", "运输", "卸车", "项目要求的随车资料", "税费"], "plantingBy": "承包商", "separateReceipts": true },
+      "expected": { "allocations": [{ "itemId": "04-1", "batchId": "C04", "quantity": 28, "subtotalInclTax": 19880 }, { "itemId": "04-2", "batchId": "A12", "quantity": 32, "subtotalInclTax": 30080 }], "shortage": 0, "quoteInclTax": 49960 },
+      "marketReferences": ["nanjing-2026-07"]
+    },
+    {
+      "id": "05-peer",
+      "customerGroup": "苗木同行",
+      "customer": "同行苗圃甲及同行苗圃乙",
+      "operation": "先后两单争同一规格库存",
+      "items": [{ "id": "05-spec", "species": "朴树", "dbhCm": { "min": 12, "max": 14 }, "minCrownM": 2.5 }],
+      "pricing": { "saleUnitPriceExTax": 600, "includesDiggingAndLoading": true, "buyerPickup": true, "sellerFreight": 0 },
+      "events": [
+        { "timestamp": "2026-12-07T10:00:00+08:00", "customer": "同行甲", "state": "confirmed_reservation", "inquiry": "定 30 株朴树，胸径 12–14 厘米，冠幅 2.5 米起。600 元一株按自提走，你们挖好装车。帮我保留到明天中午。", "quantity": 30, "reserveFromBatch": "A12", "expiresAt": "2026-12-08T12:00:00+08:00" },
+        { "timestamp": "2026-12-07T10:15:00+08:00", "customer": "同行乙", "state": "inquiry", "inquiry": "我也要这个规格的朴树 30 株，周五我派车去提。现在还能给我多少？", "quantity": 30, "requestedPickupOn": "2026-12-11" },
+        { "timestamp": "2026-12-08T12:00:00+08:00", "state": "release_if_pickup_unconfirmed", "releaseCondition": "甲未按约确认提货，乙仍未锁苗" }
+      ],
+      "expected": { "initialAvailable": 45, "firstReservation": 30, "firstQuoteExTax": 18000, "secondAvailableByBatch": [{ "batchId": "A12", "quantity": 4 }, { "batchId": "B07", "quantity": 11 }], "secondAvailable": 15, "secondShortage": 15, "secondPartialQuoteExTax": 9000, "availableAfterConditionalRelease": 45 },
+      "marketReferences": []
+    }
+  ],
+  "marketReferences": [
+    { "id": "xianning-2026-09", "region": "湖北咸宁城区", "period": "2026-09", "priceType": "工程苗木参考价，除税运到", "valuesCnyPerTree": [{ "species": "朴树", "stemDiameterCm": "10–12", "price": 550 }, { "species": "朴树", "stemDiameterCm": "13–14", "price": 800 }], "url": "https://zrzyhghj.xianning.gov.cn/ztzl/gczjxx/xnscq/202610/P020261010532184516010.pdf" },
+    { "id": "jinan-2026-10", "region": "山东济南", "period": "2026-10", "priceType": "企业比选公告含税控制价，公开转载", "valuesCnyPerTree": [{ "species": "朴树", "dbhCm": 12, "quantity": 75, "price": 470 }], "url": "https://www.qianlima.com/bid-638815316.html" },
+    { "id": "nanjing-2026-07", "region": "江苏南京江北", "period": "2026-07", "priceType": "采购询价公告含税到场列价，公开转载", "valuesCnyPerTree": [{ "species": "香樟", "dbhCm": "12–15", "price": 712.43 }, { "species": "朴树", "dbhCm": "12–15", "price": 940.69 }], "url": "https://www.yfbzb.com/inviteBid/detail/20260707_611804264.html" }
+  ]
+}

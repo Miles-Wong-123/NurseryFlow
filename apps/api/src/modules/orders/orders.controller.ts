@@ -112,7 +112,7 @@ export class OrdersController {
     ).rows;
     const allocations = (
       await db.query(
-        `SELECT a.id,a.order_line_id,a.batch_id,a.quantity,a.shipped,a.issue_id,a.reservation_id,${req.user.role === "sales" ? "" : "a.unit_cost_cents,a.cost_confirmed,"}b.code AS batch_code,b.plot_id,p.name AS plot_name FROM allocations a JOIN order_lines l ON l.id=a.order_line_id JOIN batches b ON b.id=a.batch_id JOIN plots p ON p.id=b.plot_id WHERE l.order_id=$1`,
+        `SELECT l.planned_arrival_on::text,a.id,a.order_line_id,a.batch_id,a.quantity,a.shipped,a.issue_id,a.reservation_id,${req.user.role === "sales" ? "" : "a.unit_cost_cents,a.cost_confirmed,"}b.code AS batch_code,b.plot_id,p.name AS plot_name FROM allocations a JOIN order_lines l ON l.id=a.order_line_id JOIN batches b ON b.id=a.batch_id JOIN plots p ON p.id=b.plot_id WHERE l.order_id=$1`,
         [key],
       )
     ).rows;

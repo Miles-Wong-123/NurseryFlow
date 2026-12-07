@@ -24,7 +24,6 @@ export function confirmationForm(
   return {
     title: "确认订单和锁苗",
     initial: {
-      deliveryDate: today(),
       milestones: [
         { triggerCondition: "contract", name: "合同款", dueDate: today() },
       ],
@@ -43,13 +42,28 @@ export function confirmationForm(
       },
       { key: "customerConfirmation", label: "客户确认依据" },
       { key: "contractRef", label: "合同编号或依据" },
-      { key: "deliveryDate", label: "合同交期", type: "date" },
+      { key: "deliveryDate", label: "整单最迟到场日期", type: "date" },
     ],
     content: (v, form) => {
       const q = quotes.find((q) => q.id === v.quoteId),
         lines: Row[] = q?.lines ?? [];
       return (
         <>
+          {lines.length > 0 && (
+            <Button
+              type="link"
+              onClick={() => {
+                const dates = lines
+                  .map((l) => l.spec?.delivery_date)
+                  .filter(Boolean)
+                  .sort();
+                if (dates.length)
+                  form.setFieldValue("deliveryDate", dates[dates.length - 1]);
+              }}
+            >
+              采用报价的最晚交期
+            </Button>
+          )}
           <Typography.Title level={5}>按报价明细分配</Typography.Title>
           <Form.List name="allocations">
             {(fields, { add, remove }) => (
@@ -72,7 +86,13 @@ export function confirmationForm(
                         <Select
                           options={lines.map((l) => ({
                             value: l.id,
-                            label: l.description + " · " + l.quantity + " 株",
+                            label: [
+                              l.description,
+                              l.quantity + " 株",
+                              l.spec?.delivery_date,
+                            ]
+                              .filter(Boolean)
+                              .join(" · "),
                           }))}
                         />
                       </Form.Item>

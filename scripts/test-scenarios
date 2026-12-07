@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+umask 077
+export NODE_ENV=test
+cluster="nurseryflow-scenarios-$(openssl rand -hex 5)"
+password=$(openssl rand -hex 24)
+export SCENARIO_PASSWORD
+SCENARIO_PASSWORD=$(openssl rand -hex 20)
+mkdir -p .runtime
+temp_dir=$(mktemp -d "$root/.runtime/scenarios-XXXXXX")
+export ATTACHMENT_DIR="$temp_dir/attachments"
+cleanup() { docker rm -f "$cluster" >/dev/null 2>&1 || true; rm -rf "$temp_dir"; }
+trap cleanup EXIT
+docker run --rm -d --name "$cluster" -p 127.0.0.1::5432 -e POSTGRES_USER=nurseryflow -e POSTGRES_DB=scenario_template -e POSTGRES_PASSWORD="$password" postgres:17-alpine >/dev/null
+for i in {1..45}; do docker exec "$cluster" pg_isready -h 127.0.0.1 -U nurseryflow -d scenario_template >/dev/null 2>&1 && break; sleep 1; done
+port=$(docker port "$cluster" 5432/tcp | sed -n 's/^127.0.0.1://p')
+psql_template() { docker exec -i "$cluster" psql -Xq -v ON_ERROR_STOP=1 -U nurseryflow -d scenario_template; }
+psql_template < tests/scenarios/clock.sql
+for migration in apps/api/prisma/migrations/*/migration.sql; do psql_template < "$migration"; done
+pnpm --filter @nurseryflow/api... build
+export DATABASE_URL="postgresql://nurseryflow:$password@127.0.0.1:$port/scenario_template"
+node tests/scenarios/run.mjs seed
+for scenario in 01-government 02-enterprise 03-property 04-contractor 05-peer; do
+  db_name="scenario_${scenario%%-*}"
+  docker exec "$cluster" createdb -U nurseryflow --template=scenario_template "$db_name"
+  export DATABASE_URL="postgresql://nurseryflow:$password@127.0.0.1:$port/$db_name"
+  node tests/scenarios/run.mjs "$scenario" "$temp_dir/$scenario.json"
+done
+node --input-type=module - "$temp_dir" "$root/.runtime/scenario-acceptance.json" <<'JS'
+import { readFileSync, writeFileSync, renameSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+const [dir, dest] = process.argv.slice(2);
+const reports = readdirSync(dir).filter(name => name.endsWith('.json')).sort().map(name => JSON.parse(readFileSync(join(dir, name))));
+writeFileSync(join(dir, 'combined.json'), JSON.stringify({ verifiedAt: new Date().toISOString(), scenarios: reports }, null, 2) + '\n');
+renameSync(join(dir, 'combined.json'), dest);
+JS
+echo '五个独立场景通过。结果已写入 .runtime/scenario-acceptance.json'

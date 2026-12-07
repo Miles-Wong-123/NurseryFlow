@@ -15,6 +15,7 @@ import {
   lockBatches,
   logStock,
   once,
+  optionalMeasure,
   stock,
   str,
 } from "../inventory/stock";
@@ -69,6 +70,21 @@ export async function dispatchShipment(req: Request, b: Payload, key: string) {
         qty = integer(p.quantity, "实发量", 1);
       const batch = await stock(c, a.batch_id);
       await eligible(c, batch, a.spec, a.inquiry_line_id, shipDate);
+      const actualRootBall = optionalMeasure(
+        p.actualRootBallCm,
+        "出圃实测土球直径",
+      );
+      if (
+        a.spec.min_root_ball_cm != null &&
+        (actualRootBall === null ||
+          actualRootBall < Number(a.spec.min_root_ball_cm))
+      )
+        fail(
+          batch.code +
+            " 出圃实测土球直径须至少 " +
+            a.spec.min_root_ball_cm +
+            " cm",
+        );
       const measured = civil(batch.measured_on);
       if (measured > shipDate || measured < clock.oldest)
         fail("出圃日期不在实测有效期内");
@@ -89,8 +105,8 @@ export async function dispatchShipment(req: Request, b: Payload, key: string) {
       );
       const sl = (
         await c.query(
-          "INSERT INTO shipment_lines(shipment_id,allocation_id,quantity) VALUES($1,$2,$3) RETURNING id",
-          [r.id, a.id, qty],
+          "INSERT INTO shipment_lines(shipment_id,allocation_id,quantity,actual_root_ball_cm) VALUES($1,$2,$3,$4) RETURNING id",
+          [r.id, a.id, qty, actualRootBall],
         )
       ).rows[0];
       await logStock(

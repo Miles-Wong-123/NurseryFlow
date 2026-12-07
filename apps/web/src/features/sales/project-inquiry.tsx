@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Button, Modal } from "antd";
 
+import { DocLink } from "../../shared/record-forms";
+import {
+  demandSpecification,
+  measuredSpecification,
+} from "../../shared/tree-specifications";
 import { api, User } from "../../app/api";
 import { Editor, Field, Grid, post, Row, Section, textColumn } from "./forms";
 import { basisNames, labels, taskNames } from "./quote-form";
@@ -27,6 +32,30 @@ const inquiryFields: Field[] = [
     type: "select",
     options: labels({ cm: "厘米（cm）", m: "米（m）" }),
   },
+  {
+    name: "min_crown_m",
+    label: "最低冠幅（m）",
+    type: "number",
+    precision: 2,
+    min: 0.01,
+    optional: true,
+  },
+  {
+    name: "min_height_m",
+    label: "最低株高（m）",
+    type: "number",
+    precision: 2,
+    min: 0.01,
+    optional: true,
+  },
+  {
+    name: "min_root_ball_cm",
+    label: "最小土球直径（cm）",
+    type: "number",
+    precision: 2,
+    min: 0.01,
+    optional: true,
+  },
   { name: "tree_shape", label: "树形", optional: true },
   { name: "quantity", label: "数量", type: "number", min: 1 },
   {
@@ -37,6 +66,15 @@ const inquiryFields: Field[] = [
   },
   { name: "delivery_date", label: "交期", type: "date" },
 ];
+const measuredColumn = {
+  title: "批次实测",
+  render: (_: unknown, r: Row) => (
+    <>
+      {measuredSpecification(r) || "待复测"}{" "}
+      {r.photo_id && <DocLink id={r.photo_id} name="现场照片" />}
+    </>
+  ),
+};
 export function ProjectInquiry({
   p,
   user,
@@ -128,14 +166,7 @@ export function ProjectInquiry({
             {
               title: "规格",
               render: (_: unknown, r: Row) =>
-                [
-                  r.species,
-                  basisNames[r.measurement],
-                  r.min_size && r.min_size + "–" + r.max_size,
-                  r.unit,
-                ]
-                  .filter(Boolean)
-                  .join(" "),
+                [r.species, demandSpecification(r)].filter(Boolean).join(" · "),
             },
             {
               title: "需求",
@@ -227,13 +258,18 @@ export function ProjectInquiry({
             {match.reserved_quantity} 株 · 仍需落实 {match.remaining_quantity}{" "}
             株
           </p>
+          {match.line.min_root_ball_cm != null && (
+            <p>
+              初步匹配依据计划土球直径。出圃时须逐行复核实测土球至少{" "}
+              {match.line.min_root_ball_cm} cm。
+            </p>
+          )}
           <Section title="可合供批次">
             <Grid
               rows={match.candidates}
               columns={[
                 textColumn("批次", "code"),
-                textColumn("测量值", "diameter"),
-                textColumn("单位", "unit"),
+                measuredColumn,
                 textColumn("可承诺（株）", "available"),
                 {
                   title: "批次成本依据",
@@ -260,12 +296,11 @@ export function ProjectInquiry({
               rows={match.alternatives}
               columns={[
                 textColumn("批次", "code"),
+                measuredColumn,
                 {
-                  title: "规格",
+                  title: "排除原因",
                   render: (_: unknown, r: Row) =>
-                    [basisNames[r.diameter_basis], r.diameter, r.unit].join(
-                      " ",
-                    ),
+                    r.exclusion_reasons.join("；"),
                 },
                 textColumn("可承诺（株）", "available"),
                 {
@@ -277,7 +312,7 @@ export function ProjectInquiry({
                   title: "操作",
                   render: (_: unknown, r: Row) =>
                     canWrite &&
-                    r.available > 0 && (
+                    r.can_substitute && (
                       <Button
                         onClick={() => {
                           const line = match.line;
@@ -296,7 +331,11 @@ export function ProjectInquiry({
                                 "/sales/inquiries/" +
                                   line.id +
                                   "/substitutions",
-                                { ...v, batch_id: r.id },
+                                {
+                                  ...v,
+                                  batch_id: r.id,
+                                  expected_spec: r.current_spec,
+                                },
                               ),
                           });
                         }}

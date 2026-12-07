@@ -45,6 +45,7 @@ export function ProjectQuotes({ p, user, setEditor, action }: ProjectProps) {
           ...old,
           lines: old.lines.map((l: Row) => ({
             ...l,
+            tree_quantity: l.kind === "tree" ? l.quantity : undefined,
             price: l.unit_price_cents / 100,
             cost: l.estimated_cost_cents / l.quantity / 100,
             tax: l.tax_bps / 100,
@@ -222,6 +223,19 @@ export function ProjectQuotes({ p, user, setEditor, action }: ProjectProps) {
                 title: "含税单价",
                 render: (_: unknown, r: Row) => money(r.unit_price_cents),
               },
+              ...(quotation.rule_snapshot?.delivered_caps?.length
+                ? [
+                    {
+                      title: "本版含税到场限价（元/株）",
+                      render: (_: unknown, r: Row) => {
+                        const cap = quotation.rule_snapshot.delivered_caps.find(
+                          (c: Row) => c.inquiry_line_id === r.inquiry_line_id,
+                        );
+                        return cap ? money(cap.delivered_cap_unit_cents) : "—";
+                      },
+                    },
+                  ]
+                : []),
               {
                 title: "税率",
                 render: (_: unknown, r: Row) => r.tax_bps / 100 + "%",

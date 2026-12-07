@@ -16,6 +16,8 @@ export const quoteStates: Record<string, string> = {
 };
 export const exceptionNames: Record<string, string> = {
   floor: "低于底价",
+  delivered_cap: "超过含税到场限价",
+  delivered_cap_scope: "多行报价需核对到场费用归属",
   margin: "毛利不足",
   term: "账期例外",
 };
@@ -38,6 +40,7 @@ export function quotePayload(v: Row) {
     ...v,
     lines: v.lines.map((l: Row) => ({
       ...l,
+      quantity: l.kind === "tree" ? l.tree_quantity : l.quantity,
       unit_price_cents: cents(l.price),
       unit_cost_cents: cents(l.cost),
       tax_bps: cents(l.tax),
@@ -46,6 +49,8 @@ export function quotePayload(v: Row) {
 }
 function QuoteItem({ index, inquiries }: { index: number; inquiries: Row[] }) {
   const kind = Form.useWatch(["lines", index, "kind"]);
+  const inquiryId = Form.useWatch(["lines", index, "inquiry_line_id"]);
+  const requested = inquiries.find((r) => r.id === inquiryId)?.quantity;
   const req = [{ required: true, message: "请补全" }];
   return (
     <>
@@ -59,31 +64,41 @@ function QuoteItem({ index, inquiries }: { index: number; inquiries: Row[] }) {
         />
       </Form.Item>
       {kind === "tree" ? (
-        <Form.Item
-          name={[index, "inquiry_line_id"]}
-          label="已确认询价行"
-          rules={req}
-        >
-          <Select
-            options={options(
-              inquiries,
-              (r) =>
-                r.species +
-                " · " +
-                basisNames[r.measurement] +
-                " " +
-                r.min_size +
-                "–" +
-                r.max_size +
-                " " +
-                r.unit +
-                " · " +
-                r.quantity +
-                " 株 · " +
-                r.delivery_date,
-            )}
-          />
-        </Form.Item>
+        <>
+          <Form.Item
+            name={[index, "inquiry_line_id"]}
+            label="已确认询价行"
+            rules={req}
+          >
+            <Select
+              options={options(
+                inquiries,
+                (r) =>
+                  r.species +
+                  " · " +
+                  basisNames[r.measurement] +
+                  " " +
+                  r.min_size +
+                  "–" +
+                  r.max_size +
+                  " " +
+                  r.unit +
+                  " · " +
+                  r.quantity +
+                  " 株 · " +
+                  r.delivery_date,
+              )}
+            />
+          </Form.Item>
+          <Form.Item name={[index, "tree_quantity"]} label="本次报价株数">
+            <InputNumber
+              min={1}
+              max={requested}
+              precision={0}
+              placeholder={String(requested ?? "")}
+            />
+          </Form.Item>
+        </>
       ) : (
         <Space wrap>
           <Form.Item name={[index, "description"]} label="费用名称" rules={req}>

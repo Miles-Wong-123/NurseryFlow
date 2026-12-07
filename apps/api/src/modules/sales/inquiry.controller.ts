@@ -12,9 +12,11 @@ import {
 } from "@nestjs/common";
 
 import { audit } from "../../common/access";
+import { lockBatches } from "../inventory/stock";
 import { db, transaction } from "../../common/db";
 import {
   csvTemplate,
+  dataFields,
   field,
   id,
   inquiryRow,
@@ -23,17 +25,6 @@ import {
 } from "./inquiry";
 
 import { Request, Reader, write, read, project, inquiry } from "./sales-access";
-const dataFields = [
-  "species",
-  "measurement",
-  "min_size",
-  "max_size",
-  "unit",
-  "tree_shape",
-  "quantity",
-  "quantity_unit",
-  "delivery_date",
-] as const;
 async function storeInquiry(
   c: Reader,
   p: string,
@@ -42,7 +33,7 @@ async function storeInquiry(
   return (
     await c.query(
       `INSERT INTO inquiry_lines(project_id,raw_text,source_row,${dataFields.join(",")})
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
       [p, row.raw_text, row.source_row, ...dataFields.map((k) => row[k])],
     )
   ).rows[0];
@@ -117,16 +108,21 @@ export class InquiryController {
     const candidates = (
       await db.query(
         `SELECT inquiry_line_id,project_id,batch_id,code,species,diameter_basis,diameter,unit,tree_shape,measured_on,
-          available,substitute,cost_confirmed${user.role === "sales" ? "" : ",unit_cost_cents"}
+          diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm,photo_id,min_root_ball_cm,available,substitute,cost_confirmed${user.role === "sales" ? "" : ",unit_cost_cents"}
           FROM inquiry_candidates WHERE inquiry_line_id=$1 ORDER BY substitute,available DESC,code`,
         [key],
       )
     ).rows;
     const alternatives = (
       await db.query(
-        `SELECT id,code,species,diameter_basis,diameter,unit,tree_shape,available,measurement_valid,photo_verified,cost_confirmed
-      FROM inventory_with_cost WHERE species=$1 AND NOT EXISTS(SELECT 1 FROM inquiry_candidates WHERE inquiry_line_id=$2 AND batch_id=id) ORDER BY code`,
-        [r.species, key],
+        `SELECT batch_id AS id,code,species,diameter_basis,diameter,unit,tree_shape,available,measurement_valid,photo_verified,cost_confirmed,
+          diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm,photo_id,
+          blockers || CASE WHEN substitute THEN '{}'::text[] ELSE spec_issues END ||
+            CASE WHEN available=0 THEN ARRAY['无剩余可承诺量'] ELSE '{}'::text[] END AS exclusion_reasons,
+          can_substitute,current_spec
+         FROM inquiry_batch_assessments WHERE inquiry_line_id=$1 AND
+          (available=0 OR cardinality(blockers)>0 OR (cardinality(spec_issues)>0 AND NOT substitute)) ORDER BY code`,
+        [key],
       )
     ).rows;
     const {
@@ -154,12 +150,13 @@ export class InquiryController {
     return transaction(async (c) => {
       const row = await inquiry(c, user, key);
       if (!row.confirmed) throw new BadRequestException("请先确认需求规格");
+      await lockBatches(c, [id(b.batch_id)]);
       const {
         rows: [r],
       } = await c.query(
         `INSERT INTO inquiry_substitutions(inquiry_line_id,batch_id,customer_confirmation,author_id,approved_spec)
-        SELECT $1,id,$3,$4,measured_spec(species,diameter_basis,diameter,unit,tree_shape) FROM inventory_available WHERE id=$2 AND species=$5 AND available>0 AND ready_date<=$6
-        AND ($7='' OR photo_verified) ON CONFLICT(inquiry_line_id,batch_id) DO UPDATE SET
+        SELECT $1,batch_id,$3,$4,current_spec FROM inquiry_batch_assessments WHERE inquiry_line_id=$1 AND batch_id=$2
+        AND can_substitute AND ($5::jsonb IS NULL OR current_spec=$5::jsonb) ON CONFLICT(inquiry_line_id,batch_id) DO UPDATE SET
           approved_spec=excluded.approved_spec,customer_confirmation=excluded.customer_confirmation,author_id=excluded.author_id,created_at=clock_timestamp()
           WHERE inquiry_substitutions.approved_spec IS DISTINCT FROM excluded.approved_spec RETURNING *`,
         [
@@ -167,12 +164,13 @@ export class InquiryController {
           id(b.batch_id),
           field(b.customer_confirmation, "客户确认依据"),
           user.id,
-          row.species,
-          row.delivery_date,
-          row.tree_shape || "",
+          b.expected_spec ?? null,
         ],
       );
-      if (!r) throw new ConflictException("该批次无法作为已确认替代，或已登记");
+      if (!r)
+        throw new ConflictException(
+          "替代规格已变化、不可用或已登记，请重新载入核对",
+        );
       await audit(c, user, "substitute", "inquiry", key, {
         batch_id: r.batch_id,
         confirmation: r.customer_confirmation,

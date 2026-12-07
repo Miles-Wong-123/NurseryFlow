@@ -7,6 +7,8 @@ import { db } from "../../common/db";
 import { InventoryController } from "../inventory/inventory.controller";
 import { OrdersController } from "./orders.controller";
 import { FulfillmentController } from "../fulfillment/fulfillment.controller";
+import { InquiryController } from "../sales/inquiry.controller";
+import { QuotesController } from "../sales/quotes.controller";
 import { cleanupReservations } from "./reservations";
 import { seedInventory } from "../inventory/seed";
 
@@ -939,3 +941,181 @@ test(
     assert.equal((await inventory.detail(fin, b.id)).batch.unit_cost_cents, 0);
   },
 );
+
+test("复合规格、替代复核与逐行出圃土球检查", { skip: !testDb }, async () => {
+  const f = await fixture(),
+    inquiry = new InquiryController();
+  const a = await f.batch(6),
+    b = await f.batch(6);
+  const demand = {
+    raw_text: "朴树全规格",
+    species: "朴树",
+    measurement: "dbh",
+    min_size: 12,
+    max_size: 14,
+    unit: "cm",
+    quantity: 4,
+    quantity_unit: "株",
+    delivery_date: f.delivery,
+    min_crown_m: 2.5,
+    min_height_m: 4.5,
+    min_root_ball_cm: 80,
+  };
+  const [line] = await inquiry.addLines(f.sales, f.project.id, demand);
+  await inquiry.confirm(f.sales, line.id, demand);
+  async function measure(
+    batchId: string,
+    diameterMax: number,
+    crownMinM: number,
+    heightMinM: number,
+    plannedRootBallCm: number,
+  ) {
+    const { batch } = await inventory.detail(f.nursery, batchId);
+    await inventory.measure(
+      f.nursery,
+      batchId,
+      {
+        version: batch.version,
+        diameter: 12,
+        diameterMax,
+        crownMinM,
+        crownMaxM: 3,
+        heightMinM,
+        plannedRootBallCm,
+        diameterBasis: "dbh",
+        unit: "cm",
+        treeShape: "全冠",
+        measuredOn: f.today,
+        observedQuantity: 6,
+        qualified: 6,
+      },
+      unique(),
+    );
+  }
+  const alternative = async (id: string) =>
+    (await inquiry.match(f.sales, line.id)).alternatives.find(
+      (r) => r.id === id,
+    );
+  const missing = await alternative(a.id);
+  assert.equal(missing.can_substitute, false);
+  assert.match(missing.exclusion_reasons.join(" "), /复测/);
+  const approve = (id: string) =>
+    inquiry.substitute(f.sales, line.id, {
+      batch_id: id,
+      customer_confirmation: "客户签认规格",
+    });
+  await assert.rejects(approve(a.id));
+  await measure(a.id, 14, 2.5, 4.5, 80);
+  await measure(b.id, 14.1, 2.4, 4.2, 70);
+  const other = await alternative(b.id);
+  for (const reason of ["规格", "冠幅", "株高", "土球"])
+    assert.match(other.exclusion_reasons.join(" "), new RegExp(reason));
+  await approve(b.id);
+  assert(
+    (await inquiry.match(f.sales, line.id)).candidates.some(
+      (r) => r.batch_id === b.id && r.substitute,
+    ),
+  );
+  await measure(b.id, 14.1, 2.4, 4.3, 70);
+  const changed = await alternative(b.id);
+  assert(changed.can_substitute);
+  await assert.rejects(
+    inquiry.substitute(f.sales, line.id, {
+      batch_id: b.id,
+      expected_spec: other.current_spec,
+      customer_confirmation: "旧测量单",
+    }),
+    /重新载入/,
+  );
+  await inquiry.substitute(f.sales, line.id, {
+    batch_id: b.id,
+    expected_spec: changed.current_spec,
+    customer_confirmation: "重新核对规格",
+  });
+
+  await measure(b.id, 13, 2.6, 4.5, 80);
+
+  const q = await new QuotesController().createQuote(f.sales, f.project.id, {
+    terms: "验收结算",
+    service_scope: "到场",
+    valid_until: f.delivery,
+    term_days: 0,
+    lines: [
+      {
+        inquiry_line_id: line.id,
+        kind: "tree",
+        unit_price_cents: 50000,
+        tax_bps: 0,
+        unit_cost_cents: 30000,
+        cost_basis: "自有",
+      },
+    ],
+  });
+  const quoteLine = await one(
+    "SELECT id,spec FROM quote_lines WHERE quote_id=$1",
+    [q.id],
+  );
+  for (const key of [
+    "min_crown_m",
+    "min_height_m",
+    "min_root_ball_cm",
+  ] as const)
+    assert.equal(Number(quoteLine.spec[key]), demand[key]);
+  await db.query("UPDATE quotes SET status='published' WHERE id=$1", [q.id]);
+  const order = await orders.create(
+    f.sales,
+    {
+      quoteId: q.id,
+      customerConfirmation: "签认",
+      contractRef: "项目材料单",
+      deliveryDate: f.delivery,
+      milestones: [
+        {
+          name: "验收款",
+          dueDate: f.delivery,
+          amountCents: 200000,
+          triggerCondition: "acceptance",
+        },
+      ],
+      allocations: [a, b].map((batch) => ({
+        quoteLineId: quoteLine.id,
+        batchId: batch.id,
+        quantity: 2,
+      })),
+    },
+    unique(),
+  );
+  const allocations = (await orders.detail(f.sales, order.id)).allocations;
+  const ship = (last?: number) =>
+    field.ship(
+      f.nursery,
+      {
+        version: 1,
+        orderId: order.id,
+        vehicle: "测试车",
+        shipDate: f.today,
+        documents: "实测单",
+        lines: allocations.map((r, index) => ({
+          allocationId: r.id,
+          quantity: 2,
+          actualRootBallCm: index === 0 ? 85 : last,
+        })),
+      },
+      unique(),
+    );
+  await assert.rejects(ship(), /土球/);
+  await assert.rejects(ship(79), /土球/);
+  assert.equal((await balance(a.id)).on_hand, 6);
+  assert.equal((await balance(b.id)).on_hand, 6);
+  const truck = await ship(80);
+  const actual = (
+    await db.query(
+      "SELECT actual_root_ball_cm FROM shipment_lines WHERE shipment_id=$1 ORDER BY actual_root_ball_cm",
+      [truck.id],
+    )
+  ).rows;
+  assert.deepEqual(
+    actual.map((r) => Number(r.actual_root_ball_cm)),
+    [80, 85],
+  );
+});

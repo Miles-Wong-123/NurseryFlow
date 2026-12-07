@@ -8,7 +8,21 @@ export const basis: Record<string, string> = {
   height: "树高",
   crown: "冠幅",
 };
-const columns = [
+export const dataFields = [
+  "species",
+  "measurement",
+  "min_size",
+  "max_size",
+  "unit",
+  "tree_shape",
+  "quantity",
+  "quantity_unit",
+  "delivery_date",
+  "min_crown_m",
+  "min_height_m",
+  "min_root_ball_cm",
+] as const;
+const legacyColumns = [
   "树种",
   "口径",
   "最小规格",
@@ -19,8 +33,14 @@ const columns = [
   "数量单位",
   "交期",
 ];
+const columns = [
+  ...legacyColumns,
+  "最低冠幅(m)",
+  "最低株高(m)",
+  "最小土球直径(cm)",
+];
 export const csvTemplate =
-  columns.join(",") + "\n朴树,胸径,12,14,cm,,20,株,2027-06-30\n";
+  columns.join(",") + "\n朴树,胸径,12,14,cm,,20,株,2027-06-30,2.5,4.5,80\n";
 
 export function field(value: unknown, label: string, required = true) {
   if (value == null && !required) return "";
@@ -62,6 +82,13 @@ function size(value: unknown, integer = false) {
     ? n
     : null;
 }
+function optionalMinimum(value: unknown, label: string) {
+  if (value == null || (typeof value === "string" && !value.trim()))
+    return null;
+  const result = size(value);
+  if (result === null) throw new BadRequestException(label + "须为正数");
+  return result;
+}
 export function inquiryRow(input: Payload, raw: string, line: number | null) {
   const get = (key: string) => field(input[key], key, false);
   const measurementText = get("measurement");
@@ -80,6 +107,9 @@ export function inquiryRow(input: Payload, raw: string, line: number | null) {
     max_size,
     unit: ["cm", "m"].includes(get("unit")) ? get("unit") : null,
     tree_shape: get("tree_shape"),
+    min_crown_m: optionalMinimum(input.min_crown_m, "最低冠幅"),
+    min_height_m: optionalMinimum(input.min_height_m, "最低株高"),
+    min_root_ball_cm: optionalMinimum(input.min_root_ball_cm, "最小土球直径"),
     quantity: size(input.quantity, true),
     quantity_unit: get("quantity_unit") === "株" ? "株" : null,
     delivery_date: validDate(input.delivery_date) ? input.delivery_date : null,
@@ -109,36 +139,16 @@ export function previewCsv(text: unknown) {
   } catch {
     throw new BadRequestException("CSV 引号或换行格式不正确");
   }
-  if (records.shift()?.record.join(",") !== columns.join(","))
+  const header = records.shift()?.record ?? [];
+  if (![columns.join(","), legacyColumns.join(",")].includes(header.join(",")))
     throw new BadRequestException("请使用模板表头");
   if (!records.length || records.length > 1000)
     throw new BadRequestException("每次导入 1 至 1000 行");
   return records.map(({ record, raw, info }) => {
-    if (record.length > columns.length)
+    if (record.length > header.length)
       throw new BadRequestException("第 " + info.lines + " 行列数过多");
-    const [
-      species,
-      measurement,
-      min_size,
-      max_size,
-      unit,
-      tree_shape,
-      quantity,
-      quantity_unit,
-      delivery_date,
-    ] = record;
     return inquiryRow(
-      {
-        species,
-        measurement,
-        min_size,
-        max_size,
-        unit,
-        tree_shape,
-        quantity,
-        quantity_unit,
-        delivery_date,
-      },
+      Object.fromEntries(dataFields.map((key, index) => [key, record[index]])),
       raw,
       info.lines,
     );

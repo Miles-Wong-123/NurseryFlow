@@ -16,21 +16,11 @@ import {
 
 import { audit, requireRole } from "../../common/access";
 import { db, transaction } from "../../common/db";
-import { day, field, id, Payload } from "./inquiry";
+import { dataFields, day, field, id, Payload } from "./inquiry";
+import { quoteCapExceptions, type QuotedCap } from "./budget";
 import { priceLine, pricingExceptions } from "./pricing";
 
 import { Request, write, read, project, quote, count } from "./sales-access";
-const dataFields = [
-  "species",
-  "measurement",
-  "min_size",
-  "max_size",
-  "unit",
-  "tree_shape",
-  "quantity",
-  "quantity_unit",
-  "delivery_date",
-] as const;
 @Controller("sales")
 export class QuotesController {
   @Get("rules") async rules(@Req() { user }: Request) {
@@ -73,6 +63,8 @@ export class QuotesController {
         )
       ).rows[0];
       const lines = [];
+      const caps: QuotedCap[] = [];
+      let extraGrossCents = 0;
       let total = 0,
         net = 0,
         cost = 0,
@@ -88,6 +80,7 @@ export class QuotesController {
           quantity: number,
           spec: Payload = {},
           lineId: string | null = null;
+        const unitPrice = count(item.unit_price_cents, "含税单价");
         if (item.kind === "tree") {
           lineId = id(item.inquiry_line_id);
           if (selected.has(lineId))
@@ -96,21 +89,32 @@ export class QuotesController {
           const {
             rows: [row],
           } = await c.query(
-            "SELECT * FROM inquiry_lines WHERE id=$1 AND project_id=$2 AND confirmed",
+            `SELECT i.*, b.inputs->'delivered_cap_unit_cents' AS delivered_cap_unit_cents FROM inquiry_lines i
+               LEFT JOIN inquiry_budgets b ON b.inquiry_line_id=i.id
+               WHERE i.id=$1 AND i.project_id=$2 AND i.confirmed`,
             [lineId, key],
           );
           if (!row) throw new BadRequestException("需求尚未确认或不属于本项目");
           description = row.species;
-          quantity = row.quantity;
+          quantity =
+            item.quantity == null
+              ? row.quantity
+              : count(item.quantity, "本次报价株数", 1, row.quantity);
           spec = Object.fromEntries(dataFields.map((k) => [k, row[k]]));
-          belowFloor ||=
-            count(item.unit_price_cents, "苗价") < Number(rule.floor_cents);
+          if (row.delivered_cap_unit_cents != null) {
+            caps.push({
+              inquiry_line_id: lineId,
+              quantity,
+              quoted_unit_cents: unitPrice,
+              delivered_cap_unit_cents: row.delivered_cap_unit_cents,
+            });
+          }
+          belowFloor ||= unitPrice < Number(rule.floor_cents);
         } else {
           description = field(item.description, "费用项目");
           quantity = count(item.quantity, "数量", 1, 2147483647);
         }
-        const unitPrice = count(item.unit_price_cents, "含税单价"),
-          tax = count(item.tax_bps, "税率", 0, 10000);
+        const tax = count(item.tax_bps, "税率", 0, 10000);
         let values;
         try {
           values = priceLine(
@@ -123,6 +127,7 @@ export class QuotesController {
           throw new BadRequestException((e as Error).message);
         }
         total = count(total + values.total_cents, "总额");
+        if (item.kind !== "tree") extraGrossCents += values.total_cents;
         net = count(net + values.net_cents, "不含税收入");
         cost = count(cost + values.estimated_cost_cents, "预计成本");
         lines.push({
@@ -140,7 +145,13 @@ export class QuotesController {
       if (!selected.size) throw new BadRequestException("至少选择一条苗木需求");
       const term = count(b.term_days, "账期", 0, 3650),
         validUntil = day(b.valid_until);
-      const exceptions = pricingExceptions(net, cost, belowFloor, term, rule);
+      const exceptions = [
+        ...pricingExceptions(net, cost, belowFloor, term, rule),
+        ...quoteCapExceptions(caps, selected.size, extraGrossCents),
+      ];
+      const snapshot = caps.length
+        ? { ...rule, delivered_caps: caps, extra_gross_cents: extraGrossCents }
+        : rule;
       const {
         rows: [q],
       } = await c.query(
@@ -159,7 +170,7 @@ export class QuotesController {
           total,
           net,
           cost,
-          rule,
+          snapshot,
           exceptions,
           user.id,
         ],

@@ -105,21 +105,14 @@ export class WorkbenchController {
     if (user.role !== "finance") {
       const week =
         "date_trunc('week',now() AT TIME ZONE 'Asia/Shanghai')::date";
-      const deliveryFilter =
-        "o.status<>'cancelled' AND o.delivery_date >= " +
-        week +
-        " AND o.delivery_date < " +
-        week +
-        "+7 AND " +
-        scope;
+      const from = ` FROM order_lines l JOIN orders o ON o.id=l.order_id JOIN projects p ON p.id=o.project_id
+        WHERE o.status<>'cancelled' AND l.quantity>0 AND l.planned_arrival_on>=${week} AND l.planned_arrival_on<${week}+7 AND ${scope}`;
       sections.push({
-        count:
-          "SELECT count(*) FROM orders o JOIN projects p ON p.id=o.project_id WHERE " +
-          deliveryFilter,
+        count: "SELECT count(DISTINCT o.id)" + from,
         rows:
-          "SELECT o.id,o.code AS title,concat(p.name,' · ',o.delivery_date) AS detail FROM orders o JOIN projects p ON p.id=o.project_id WHERE " +
-          deliveryFilter +
-          " ORDER BY o.delivery_date LIMIT 8",
+          "SELECT o.id,o.code AS title,concat(p.name,' · ',string_agg(DISTINCT l.planned_arrival_on::text,' / ' ORDER BY l.planned_arrival_on::text)) AS detail" +
+          from +
+          " GROUP BY o.id,p.name ORDER BY min(l.planned_arrival_on),o.code LIMIT 8",
         label: "本周交付订单",
         unit: "单",
         href: user.role === "nursery" ? "/fulfillment" : "/orders",

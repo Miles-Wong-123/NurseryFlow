@@ -29,6 +29,7 @@
 | [apps/api/src/modules](apps/api/src/modules)                                | 对应业务接口、事务规则和模块回归测试                                           |
 | [apps/api/prisma/migrations](apps/api/prisma/migrations)                    | PostgreSQL 表、约束、视图的版本历史，由 Prisma 顺序执行                        |
 | [packages/contracts](packages/contracts)                                    | 跨应用共享的会话、岗位、工作台及对客报价类型                                   |
+| [tests/scenarios](tests/scenarios)                                          | 从独立库存快照回放五类客户询价、报价和交付                                     |
 | [tests/e2e](tests/e2e)                                                      | 浏览器登录、跨岗订单验收及手机实测                                             |
 | [deploy](deploy) / [scripts](scripts)                                       | 镜像、Compose、代理、可重复的运行和恢复入口                                    |
 | [docs/architecture](docs/architecture) / [docs/operations](docs/operations) | 工程边界、部署与试点交接                                                       |
@@ -44,6 +45,7 @@ npm install -g pnpm@10.28.2
 pnpm install --frozen-lockfile
 pnpm -r build
 ./scripts/test-api
+./scripts/test-scenarios
 ./scripts/test-e2e
 ```
 
@@ -51,4 +53,4 @@ pnpm -r build
 
 本版采用 React、Vite、Ant Design、NestJS 和 PostgreSQL。公开报价输出使用独立字段契约，库存和核销金额由服务端事务核对。[首版 OpenSpec 方案](openspec/changes/nurseryflow-v1-workbench/proposal.md)
 
-[首版技术验收记录](docs/operations/acceptance.md)
+[五类客户场景验收与操作入口](docs/operations/scenario-acceptance.md) · [首版技术验收记录](docs/operations/acceptance.md)

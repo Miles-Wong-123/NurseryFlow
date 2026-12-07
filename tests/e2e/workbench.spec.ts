@@ -101,6 +101,47 @@ test("五岗真实登录、分车交付、单笔到账跨节点、订单毛利�
   await expect(
     sales.page.getByRole("heading", { name: project.name }),
   ).toBeVisible();
+  await sales.page.getByRole("tab", { name: "报前测算" }).click();
+  await sales.page.getByRole("button", { name: "填写预算参数" }).click();
+  await sales.page.getByLabel("除税苗木售价（元/株，含起挖装车）").fill("680");
+  await sales.page.getByLabel("自供方案 · 对客运费（除税元）").fill("0");
+  await sales.page.getByLabel("采购限价（含税到场元/株）").fill("470");
+  await sales.page.getByRole("button", { name: "保存并计算" }).click();
+  await expect(
+    sales.page.getByText(/除税出圃苗价已高于含税到场上限/),
+  ).toBeVisible();
+  await expect(
+    sales.page.getByRole("row").filter({ hasText: "除税预算合计" }),
+  ).toContainText("13,600.00");
+  await expect(
+    sales.page.getByRole("row").filter({ hasText: "预计毛利" }),
+  ).toContainText("待确认");
+  await sales.page.getByRole("tab", { name: "报价版本" }).click();
+  await sales.page.getByRole("button", { name: "新建报价" }).click();
+  const editor = sales.page.getByRole("dialog");
+  await editor.getByLabel("报价有效期").fill(date(21));
+  await editor.getByLabel("付款及交付条款").fill("模拟现货自提");
+  await editor.getByLabel("服务范围").fill("含起挖装车");
+  await editor.getByLabel("本次报价株数").fill("15");
+  await editor.getByLabel("含税单价（元）").fill("600");
+  await editor.getByLabel("预计单位直接成本（元）").fill("300");
+  await editor.getByLabel("成本依据").fill("模拟批次成本");
+  await editor.getByRole("button", { name: "保存" }).click();
+  await expect(editor).toBeHidden();
+  await sales.page.getByRole("button", { name: "查看" }).click();
+  const snapshot = sales.page.getByRole("dialog");
+  await expect(
+    snapshot.getByRole("cell", { name: "15", exact: true }),
+  ).toBeVisible();
+  await expect(
+    snapshot.getByRole("cell", { name: "¥470.00", exact: true }),
+  ).toBeVisible();
+  await snapshot.getByRole("button", { name: "复制为新版本" }).click();
+  await expect(sales.page.getByLabel("本次报价株数")).toHaveValue("15");
+  await sales.page
+    .getByRole("dialog")
+    .getByRole("button", { name: "取消" })
+    .click();
   const template = await (
     await sales.request.get("/api/v1/sales/inquiry-template")
   ).text();

@@ -210,7 +210,8 @@ export default function OrdersPage({ user }: { user: User }) {
                 {d.lines.map((l: Row) => (
                   <div key={l.id}>
                     <strong>
-                      {l.description} · {l.quantity} 株
+                      {l.description} · {l.quantity} 株 · 计划到场{" "}
+                      {l.planned_arrival_on}
                     </strong>
                     <List
                       dataSource={d.allocations.filter(

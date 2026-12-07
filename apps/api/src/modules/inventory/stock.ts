@@ -42,6 +42,16 @@ export function integer(
     fail(`${label}须为 ${min} 至 ${max} 的整数`);
   return value;
 }
+export function optionalMeasure(value: unknown, label: string): number | null {
+  if (value == null || value === "") return null;
+  if (
+    (typeof value !== "number" && typeof value !== "string") ||
+    !Number.isFinite(Number(value)) ||
+    Number(value) <= 0
+  )
+    fail(label + "须为正数");
+  return Number(value);
+}
 export function date(value: unknown, label: string) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value))
     fail(`请填写${label}`);
@@ -188,23 +198,17 @@ export async function eligible(
     (spec.tree_shape && !b.photo_verified)
   )
     fail("批次暂停、待复测、缺少树形照片或无法按交期出圃");
-  const matches =
-    b.species === spec.species &&
-    b.diameter_basis === spec.measurement &&
-    b.unit === spec.unit &&
-    Number(b.diameter) >= Number(spec.min_size) &&
-    (spec.max_size == null || Number(b.diameter) <= Number(spec.max_size)) &&
-    (!spec.tree_shape || b.tree_shape === spec.tree_shape);
-  if (
-    !matches &&
-    !(
-      await c.query(
-        "SELECT 1 FROM inquiry_substitutions s JOIN inventory_available b ON b.id=s.batch_id WHERE s.inquiry_line_id=$1 AND s.batch_id=$2 AND length(trim(customer_confirmation))>0 AND s.approved_spec=measured_spec(b.species,b.diameter_basis,b.diameter,b.unit,b.tree_shape)",
-        [lineId, b.id],
-      )
-    ).rowCount
-  )
-    fail("规格不符且没有客户替代确认");
+  const {
+    rows: [check],
+  } = await c.query(
+    `SELECT rules.missing,rules.mismatch,s.approved_spec=measured_spec(b) AND length(trim(s.customer_confirmation))>0 AS substitute
+     FROM inventory_with_cost b CROSS JOIN LATERAL check_measured_spec(b,$3::jsonb) rules
+     LEFT JOIN inquiry_substitutions s ON s.batch_id=b.id AND s.inquiry_line_id=$1 WHERE b.id=$2`,
+    [lineId, b.id, spec],
+  );
+  if (check.missing.length) fail(check.missing.join("；"));
+  if (check.mismatch.length && !check.substitute)
+    fail("规格不符且没有客户替代确认：" + check.mismatch.join("；"));
 }
 export function civil(value: any): string {
   if (typeof value === "string") return value.slice(0, 10);

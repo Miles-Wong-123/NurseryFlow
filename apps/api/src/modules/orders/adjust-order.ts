@@ -37,7 +37,7 @@ export async function adjustOrder(
     const reason = str(b.reason, "变更原因");
     const rows = (
       await c.query(
-        `SELECT a.*,q.quantity AS quoted,q.spec,q.inquiry_line_id FROM allocations a JOIN order_lines l ON l.id=a.order_line_id JOIN quote_lines q ON q.id=l.quote_line_id WHERE l.order_id=$1 AND a.issue_id IS NULL`,
+        `SELECT a.*,q.quantity AS quoted,l.planned_arrival_on,q.spec,q.inquiry_line_id FROM allocations a JOIN order_lines l ON l.id=a.order_line_id JOIN quote_lines q ON q.id=l.quote_line_id WHERE l.order_id=$1 AND a.issue_id IS NULL`,
         [oid],
       )
     ).rows;
@@ -75,7 +75,7 @@ export async function adjustOrder(
           batch,
           a.spec,
           a.inquiry_line_id,
-          civil(order.delivery_date),
+          civil(a.planned_arrival_on),
         );
         if (delta > batch.available)
           throw new ConflictException(`可承诺余量为 ${batch.available} 株`);

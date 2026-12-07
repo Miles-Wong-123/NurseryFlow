@@ -15,6 +15,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm -r build
       - run: ./scripts/test-api
+      - run: ./scripts/test-scenarios
       - run: pnpm exec playwright install --with-deps chromium
       - run: ./scripts/test-e2e
         env:

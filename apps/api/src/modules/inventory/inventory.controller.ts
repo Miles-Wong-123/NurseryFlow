@@ -29,6 +29,7 @@ import {
   lockBatches,
   logStock,
   once,
+  optionalMeasure,
   proof,
   stock,
   str,
@@ -36,7 +37,7 @@ import {
 
 type Request = { user: Actor };
 const columns =
-  "id,code,plot_id,plot_name,parent_id,species,source,planted_on::text,manager,ready_date::text,on_hand,qualified,version,reserved,locked,available,shortfall,measured_on::text,diameter,diameter_basis,unit,tree_shape,photo_verified,measurement_valid,paused";
+  "id,code,plot_id,plot_name,parent_id,species,source,planted_on::text,manager,ready_date::text,on_hand,qualified,version,reserved,locked,available,shortfall,measured_on::text,diameter,diameter_basis,unit,tree_shape,photo_verified,measurement_valid,paused,diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm,photo_id";
 const visible = (u: Actor) =>
   columns +
   (["admin", "boss", "finance"].includes(u.role)
@@ -228,6 +229,15 @@ export class InventoryController {
         !["cm", "m"].includes(b.unit)
       )
         fail("请核对规格值、测量口径及单位");
+      const diameterMax = optionalMeasure(b.diameterMax, "实测规格上限"),
+        crownMin = optionalMeasure(b.crownMinM, "冠幅下限"),
+        crownMax = optionalMeasure(b.crownMaxM, "冠幅上限"),
+        heightMin = optionalMeasure(b.heightMinM, "最低株高"),
+        rootBall = optionalMeasure(b.plannedRootBallCm, "计划土球直径");
+      if (diameterMax !== null && diameterMax < diameter)
+        fail("规格上限不能低于下限");
+      if (crownMax !== null && (crownMin === null || crownMax < crownMin))
+        fail("冠幅上限须与有效的冠幅下限一起登记");
       const photo = b.photoId
         ? await proof(c, b.photoId, "batch-photo", batchId)
         : null;
@@ -235,8 +245,8 @@ export class InventoryController {
       if (taken && taken > d) fail("拍摄日期不能晚于测量日期");
       const r = (
         await c.query(
-          `INSERT INTO measurements(batch_id,measured_on,observed_quantity,qualified,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+          `INSERT INTO measurements(batch_id,measured_on,observed_quantity,qualified,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id,diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm)
+       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
           [
             batchId,
             d,
@@ -249,6 +259,11 @@ export class InventoryController {
             photo,
             taken,
             req.user.id,
+            diameterMax,
+            crownMin,
+            crownMax,
+            heightMin,
+            rootBall,
           ],
         )
       ).rows[0];
@@ -318,8 +333,8 @@ export class InventoryController {
         ).rows[0];
         related = dst.id;
         await c.query(
-          `INSERT INTO measurements(batch_id,measured_on,observed_quantity,qualified,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id)
-          SELECT $2,measured_on,$3,$4,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id
+          `INSERT INTO measurements(batch_id,measured_on,observed_quantity,qualified,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id,diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm)
+          SELECT $2,measured_on,$3,$4,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id,diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm
           FROM measurements WHERE batch_id=$1 ORDER BY measured_on DESC,created_at DESC LIMIT 1`,
           [batchId, dst.id, qty, graded],
         );

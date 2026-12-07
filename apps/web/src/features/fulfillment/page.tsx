@@ -264,7 +264,8 @@ export default function FulfillmentPage({ user }: { user: User }) {
                         <Link to={"/inventory/" + a.batch_id}>
                           {a.batch_code}
                         </Link>{" "}
-                        · {a.plot_name} · {a.specification}
+                        · {a.plot_name} · {a.specification} · 计划到场{" "}
+                        {a.planned_arrival_on}
                         <div>
                           {a.issue_id ? "补发" : "合同苗"} · 待发{" "}
                           {a.quantity - a.shipped} 株
@@ -347,6 +348,12 @@ export default function FulfillmentPage({ user }: { user: User }) {
                                 <strong>
                                   {l.batch_code} · 实发 {l.quantity} 株
                                 </strong>
+                                {l.actual_root_ball_cm != null && (
+                                  <span>
+                                    出圃实测最小土球直径 {l.actual_root_ball_cm}{" "}
+                                    cm
+                                  </span>
+                                )}
                                 <span>
                                   {l.received === null
                                     ? "待签收"
