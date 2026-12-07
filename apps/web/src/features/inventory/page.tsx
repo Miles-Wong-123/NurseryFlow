@@ -25,7 +25,6 @@ import {
   Field,
   Mutation,
   Row,
-  basis,
   operations,
   opt,
   post,
@@ -38,7 +37,15 @@ import {
 import {
   demandSpecification,
   measuredSpecification,
+  measuredRanges,
 } from "../../shared/tree-specifications";
+
+import {
+  BatchRangeFields,
+  InitialMeasurementFields,
+  hasRanges,
+  measurementValues,
+} from "./batch-range-fields";
 
 export default function InventoryPage({ user }: { user: User }) {
   const { id } = useParams(),
@@ -116,13 +123,30 @@ export default function InventoryPage({ user }: { user: User }) {
             ]
           : []),
       ],
+      content: (v) => <InitialMeasurementFields values={v} />,
       submit: (v, k) =>
         post(
           "/inventory/batches",
           {
-            ...v,
+            plotId: v.plotId,
+            species: v.species,
+            source: v.source,
+            plantedOn: v.plantedOn,
+            manager: v.manager,
+            readyDate: v.readyDate,
+            onHand: v.onHand,
             unitCostCents:
               v.cost == null ? undefined : Math.round(v.cost * 100),
+            initialMeasurement: hasRanges(v)
+              ? {
+                  ...measurementValues(v),
+                  measuredOn: v.measuredOn,
+                  observedQuantity: v.observedQuantity,
+                  qualified: v.qualified,
+                  treeShape: v.treeShape,
+                  plannedRootBallCm: v.plannedRootBallCm,
+                }
+              : undefined,
           },
           k,
         ),
@@ -134,14 +158,8 @@ export default function InventoryPage({ user }: { user: User }) {
       initial: {
         measuredOn: today(),
         photoTakenOn: today(),
-        diameterBasis: task?.measurement ?? b.diameter_basis ?? "dbh",
-        diameter: b.diameter,
-        diameterMax: b.diameter_max,
-        crownMinM: b.crown_min_m,
-        crownMaxM: b.crown_max_m,
-        heightMinM: b.height_min_m,
+        ...measuredRanges(b),
         plannedRootBallCm: b.planned_root_ball_cm,
-        unit: task?.unit ?? b.unit ?? "cm",
         treeShape: b.tree_shape,
         observedQuantity: b.on_hand,
         qualified: b.qualified,
@@ -160,57 +178,6 @@ export default function InventoryPage({ user }: { user: User }) {
           label: "合格数量（株）",
           type: "number",
           max: b.on_hand,
-        },
-        {
-          key: "diameterBasis",
-          label: "测量口径",
-          type: "select",
-          options: opt(basis),
-        },
-        {
-          key: "diameter",
-          label: "实测规格值（范围填下限）",
-          type: "number",
-          min: 0.01,
-          step: 0.01,
-        },
-        {
-          key: "unit",
-          label: "规格单位",
-          type: "select",
-          options: opt({ cm: "厘米（cm）", m: "米（m）" }),
-        },
-        {
-          key: "diameterMax",
-          label: "实测规格上限（单值可留空）",
-          type: "number",
-          step: 0.01,
-          min: 0.01,
-          required: false,
-        },
-        {
-          key: "crownMinM",
-          label: "冠幅下限（m）",
-          type: "number",
-          step: 0.01,
-          min: 0.01,
-          required: task?.min_crown_m != null,
-        },
-        {
-          key: "crownMaxM",
-          label: "冠幅上限（m）",
-          type: "number",
-          step: 0.01,
-          min: 0.01,
-          required: false,
-        },
-        {
-          key: "heightMinM",
-          label: "最低株高（m）",
-          type: "number",
-          step: 0.01,
-          min: 0.01,
-          required: task?.min_height_m != null,
         },
         {
           key: "plannedRootBallCm",
@@ -234,7 +201,9 @@ export default function InventoryPage({ user }: { user: User }) {
           show: (v) => !!v.file,
         },
       ],
+      beforeFields: (v) => <BatchRangeFields values={v} task={task} />,
       submit: async (v, k) => {
+        if (!hasRanges(v)) throw new Error("请至少填写一项实测规格");
         const { file, ...rest } = v;
         return post(
           "/inventory/batches/" + id + "/measurements",
@@ -350,6 +319,7 @@ export default function InventoryPage({ user }: { user: User }) {
               <Card title={b.species + " · " + b.code}>
                 <Space direction="vertical">
                   {metrics(b)}
+                  <span>{measuredSpecification(b) || "尚未登记实测规格"}</span>
                   <span>
                     {b.plot_name} · {b.manager} · 来源 {b.source}
                   </span>

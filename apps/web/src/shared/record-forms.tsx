@@ -141,6 +141,7 @@ export type Mutation = {
   fields: Field[];
   initial?: Row;
   submit: (v: Row, key: string) => Promise<any>;
+  beforeFields?: (v: Row) => React.ReactNode;
   content?: (v: Row, form: any) => React.ReactNode;
 };
 export async function post(path: string, v: Row, key: string) {
@@ -213,6 +214,7 @@ export function Entry({
         initialValues={action.initial}
         onFinish={submit}
       >
+        {action.beforeFields?.(values)}
         {action.fields.map(
           (f) =>
             (!f.show || f.show(values)) && (

@@ -108,7 +108,7 @@ export class InquiryController {
     const candidates = (
       await db.query(
         `SELECT inquiry_line_id,project_id,batch_id,code,species,diameter_basis,diameter,unit,tree_shape,measured_on,
-          diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm,photo_id,min_root_ball_cm,available,substitute,cost_confirmed${user.role === "sales" ? "" : ",unit_cost_cents"}
+          diameter_max,dbh_min_cm,dbh_max_cm,ground_min_cm,ground_max_cm,crown_min_m,crown_max_m,height_min_m,height_max_m,planned_root_ball_cm,photo_id,min_root_ball_cm,available,substitute,cost_confirmed${user.role === "sales" ? "" : ",unit_cost_cents"}
           FROM inquiry_candidates WHERE inquiry_line_id=$1 ORDER BY substitute,available DESC,code`,
         [key],
       )
@@ -116,7 +116,7 @@ export class InquiryController {
     const alternatives = (
       await db.query(
         `SELECT batch_id AS id,code,species,diameter_basis,diameter,unit,tree_shape,available,measurement_valid,photo_verified,cost_confirmed,
-          diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm,photo_id,
+          diameter_max,dbh_min_cm,dbh_max_cm,ground_min_cm,ground_max_cm,crown_min_m,crown_max_m,height_min_m,height_max_m,planned_root_ball_cm,photo_id,
           blockers || CASE WHEN substitute THEN '{}'::text[] ELSE spec_issues END ||
             CASE WHEN available=0 THEN ARRAY['无剩余可承诺量'] ELSE '{}'::text[] END AS exclusion_reasons,
           can_substitute,current_spec

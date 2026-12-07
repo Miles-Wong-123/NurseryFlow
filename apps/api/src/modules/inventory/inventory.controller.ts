@@ -11,15 +11,12 @@ import {
 import { audit, requireRole } from "../../common/access";
 import { db, transaction } from "../../common/db";
 import { confirmBatchCost } from "./batch-cost";
-import {
-  completeRemeasurement,
-  openRemeasurements,
-} from "./remeasurement-tasks";
+import { openRemeasurements } from "./remeasurement-tasks";
+import { recordMeasurement } from "./batch-measurement";
 import {
   Actor,
   Payload,
   checkVersion,
-  civil,
   code,
   date,
   fail,
@@ -29,15 +26,13 @@ import {
   lockBatches,
   logStock,
   once,
-  optionalMeasure,
-  proof,
   stock,
   str,
 } from "./stock";
 
 type Request = { user: Actor };
 const columns =
-  "id,code,plot_id,plot_name,parent_id,species,source,planted_on::text,manager,ready_date::text,on_hand,qualified,version,reserved,locked,available,shortfall,measured_on::text,diameter,diameter_basis,unit,tree_shape,photo_verified,measurement_valid,paused,diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm,photo_id";
+  "id,code,plot_id,plot_name,parent_id,species,source,planted_on::text,manager,ready_date::text,on_hand,qualified,version,reserved,locked,available,shortfall,measured_on::text,diameter,diameter_basis,unit,tree_shape,photo_verified,measurement_valid,paused,diameter_max,dbh_min_cm,dbh_max_cm,ground_min_cm,ground_max_cm,crown_min_m,crown_max_m,height_min_m,height_max_m,planned_root_ball_cm,photo_id";
 const visible = (u: Actor) =>
   columns +
   (["admin", "boss", "finance"].includes(u.role)
@@ -191,6 +186,19 @@ export class InventoryController {
       ).rows[0];
       await logStock(c, req.user, r.id, "plant", qty, 0, str(b.source, "来源"));
       await audit(c, req.user, "batch.create", "batch", r.id, { onHand: qty });
+      if (b.initialMeasurement != null) {
+        if (
+          typeof b.initialMeasurement !== "object" ||
+          Array.isArray(b.initialMeasurement)
+        )
+          fail("请核对首次实测记录");
+        await recordMeasurement(
+          c,
+          req.user,
+          await stock(c, r.id),
+          b.initialMeasurement,
+        );
+      }
       return r;
     });
   }
@@ -206,89 +214,7 @@ export class InventoryController {
       await lockBatches(c, [batchId]);
       const before = await stock(c, batchId);
       checkVersion(b.version, before);
-      const d = date(b.measuredOn, "测量日期"),
-        today = (
-          await c.query(
-            "SELECT timezone('Asia/Shanghai',clock_timestamp())::date::text AS today",
-          )
-        ).rows[0].today;
-      if (d > today || (before.measured_on && d < civil(before.measured_on)))
-        fail("测量日期应介于上次测量与今天之间");
-      const observed = integer(
-          b.observedQuantity,
-          "测量数量",
-          1,
-          before.on_hand,
-        ),
-        qualified = integer(b.qualified, "合格数量", 0, observed);
-      const diameter = Number(b.diameter);
-      if (
-        !Number.isFinite(diameter) ||
-        diameter <= 0 ||
-        !["dbh", "ground", "height", "crown"].includes(b.diameterBasis) ||
-        !["cm", "m"].includes(b.unit)
-      )
-        fail("请核对规格值、测量口径及单位");
-      const diameterMax = optionalMeasure(b.diameterMax, "实测规格上限"),
-        crownMin = optionalMeasure(b.crownMinM, "冠幅下限"),
-        crownMax = optionalMeasure(b.crownMaxM, "冠幅上限"),
-        heightMin = optionalMeasure(b.heightMinM, "最低株高"),
-        rootBall = optionalMeasure(b.plannedRootBallCm, "计划土球直径");
-      if (diameterMax !== null && diameterMax < diameter)
-        fail("规格上限不能低于下限");
-      if (crownMax !== null && (crownMin === null || crownMax < crownMin))
-        fail("冠幅上限须与有效的冠幅下限一起登记");
-      const photo = b.photoId
-        ? await proof(c, b.photoId, "batch-photo", batchId)
-        : null;
-      const taken = photo ? date(b.photoTakenOn, "拍摄日期") : null;
-      if (taken && taken > d) fail("拍摄日期不能晚于测量日期");
-      const r = (
-        await c.query(
-          `INSERT INTO measurements(batch_id,measured_on,observed_quantity,qualified,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id,diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm)
-       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
-          [
-            batchId,
-            d,
-            observed,
-            qualified,
-            diameter,
-            b.diameterBasis,
-            b.unit,
-            str(b.treeShape, "树形"),
-            photo,
-            taken,
-            req.user.id,
-            diameterMax,
-            crownMin,
-            crownMax,
-            heightMin,
-            rootBall,
-          ],
-        )
-      ).rows[0];
-      await c.query(
-        "UPDATE batches SET qualified=$2,version=version+1 WHERE id=$1",
-        [batchId, qualified],
-      );
-      await logStock(
-        c,
-        req.user,
-        batchId,
-        "measurement",
-        0,
-        qualified - before.qualified,
-        "现场复测",
-        r.id,
-      );
-      if (b.taskId)
-        await completeRemeasurement(c, req.user, b.taskId, before, b, r.id);
-      await audit(c, req.user, "batch.measure", "batch", batchId, {
-        measurement: r.id,
-        before: before.qualified,
-        after: qualified,
-      });
-      return r;
+      return recordMeasurement(c, req.user, before, b);
     });
   }
   @Post("batches/:id/movements") async move(
@@ -333,8 +259,8 @@ export class InventoryController {
         ).rows[0];
         related = dst.id;
         await c.query(
-          `INSERT INTO measurements(batch_id,measured_on,observed_quantity,qualified,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id,diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm)
-          SELECT $2,measured_on,$3,$4,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id,diameter_max,crown_min_m,crown_max_m,height_min_m,planned_root_ball_cm
+          `INSERT INTO measurements(batch_id,measured_on,observed_quantity,qualified,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id,diameter_max,dbh_min_cm,dbh_max_cm,ground_min_cm,ground_max_cm,crown_min_m,crown_max_m,height_min_m,height_max_m,planned_root_ball_cm)
+          SELECT $2,measured_on,$3,$4,diameter,diameter_basis,unit,tree_shape,photo_id,photo_taken_on,operator_id,diameter_max,dbh_min_cm,dbh_max_cm,ground_min_cm,ground_max_cm,crown_min_m,crown_max_m,height_min_m,height_max_m,planned_root_ball_cm
           FROM measurements WHERE batch_id=$1 ORDER BY measured_on DESC,created_at DESC LIMIT 1`,
           [batchId, dst.id, qty, graded],
         );

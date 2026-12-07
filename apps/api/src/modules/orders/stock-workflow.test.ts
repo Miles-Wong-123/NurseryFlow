@@ -1119,3 +1119,189 @@ test("复合规格、替代复核与逐行出圃土球检查", { skip: !testDb }
     [80, 85],
   );
 });
+
+test(
+  "登记多项实测范围、两种口径匹配、复测与拆批历史",
+  { skip: !testDb },
+  async () => {
+    const f = await fixture();
+    const inquiry = new InquiryController();
+    const registration = {
+      plotId: f.plot.id,
+      species: "朴树",
+      source: unique(),
+      plantedOn: f.today,
+      readyDate: f.today,
+      onHand: 8,
+      manager: "张工",
+    };
+    const initialMeasurement = {
+      measuredOn: f.today,
+      observedQuantity: 6,
+      qualified: 4,
+      treeShape: "全冠",
+      dbhMinCm: 12,
+      dbhMaxCm: 13,
+      groundMinCm: 15,
+      groundMaxCm: 16,
+      crownMinM: 2,
+      crownMaxM: 3,
+      heightMinM: 4,
+      heightMaxM: 5,
+      plannedRootBallCm: 80,
+    };
+    const key = unique();
+    for (const invalid of [
+      { qualified: undefined },
+      { dbhMaxCm: undefined },
+      { groundMinCm: 0 },
+      { groundMaxCm: 14 },
+      { crownMinM: undefined },
+      { heightMaxM: 3 },
+    ]) {
+      await assert.rejects(
+        inventory.create(
+          f.nursery,
+          {
+            ...registration,
+            initialMeasurement: { ...initialMeasurement, ...invalid },
+          },
+          key,
+        ),
+      );
+      assert.equal(
+        (
+          await one("SELECT count(*)::int AS n FROM batches WHERE source=$1", [
+            registration.source,
+          ])
+        ).n,
+        0,
+      );
+    }
+    const body = { ...registration, initialMeasurement };
+    const batch = await inventory.create(f.nursery, body, key);
+    assert.deepEqual(await inventory.create(f.nursery, body, key), batch);
+    const detail = await inventory.detail(f.nursery, batch.id);
+    assert.equal(detail.measurements.length, 1);
+    assert.equal(detail.batch.available, 4);
+    assert.equal(detail.batch.version, 2);
+    assert.equal(detail.batch.diameter_basis, "dbh");
+    assert.equal(detail.batch.unit, "cm");
+    const ranges = [
+      "dbh_min_cm",
+      "dbh_max_cm",
+      "ground_min_cm",
+      "ground_max_cm",
+      "crown_min_m",
+      "crown_max_m",
+      "height_min_m",
+      "height_max_m",
+    ];
+    const sizes = (row: Record<string, unknown>) =>
+      ranges.map((k) => Number(row[k]));
+    assert.deepEqual(
+      sizes(detail.measurements[0]),
+      [12, 13, 15, 16, 2, 3, 4, 5],
+    );
+    assert.deepEqual(sizes(detail.batch), sizes(detail.measurements[0]));
+    async function demand(
+      basis: string,
+      unit: string,
+      min: number,
+      max: number,
+    ) {
+      const line = await f.demand(1);
+      await db.query(
+        "UPDATE inquiry_lines SET measurement=$2, unit=$3, min_size=$4, max_size=$5 WHERE id=$1",
+        [line.id, basis, unit, min, max],
+      );
+      return line.id;
+    }
+    let groundLine = "";
+    for (const [basis, unit, min, max] of [
+      ["dbh", "cm", 12, 13],
+      ["ground", "cm", 15, 16],
+      ["height", "m", 4, 5],
+      ["crown", "m", 2, 3],
+    ] as const) {
+      const line = await demand(basis, unit, min, max);
+      const matches = await inquiry.match(f.sales, line);
+      const candidate = matches.candidates.find((r) => r.batch_id === batch.id);
+      assert(candidate);
+      assert.equal(candidate.substitute, false);
+      assert.deepEqual(sizes(candidate), sizes(detail.batch));
+      assert(!("unit_cost_cents" in candidate));
+      if (basis === "ground") groundLine = line;
+      const tightLine = await demand(basis, unit, min, max - 0.1);
+      const tight = await inquiry.match(f.sales, tightLine);
+      assert(
+        tight.alternatives.some((r) => r.id === batch.id && r.can_substitute),
+      );
+    }
+    const convertedLine = await demand("height", "cm", 400, 500);
+    assert(
+      (await inquiry.match(f.sales, convertedLine)).candidates.some(
+        (r) => r.batch_id === batch.id,
+      ),
+    );
+    const substitutionLine = await demand("ground", "cm", 14, 15);
+    await inquiry.substitute(f.sales, substitutionLine, {
+      batch_id: batch.id,
+      customer_confirmation: "客户核对整批实测规格后签认",
+    });
+    assert(
+      (await inquiry.match(f.sales, substitutionLine)).candidates.some(
+        (r) => r.batch_id === batch.id && r.substitute,
+      ),
+    );
+    const task = await one(
+      "INSERT INTO sales_tasks(project_id,inquiry_line_id,kind,note) VALUES($1,$2,'remeasure','核对地径') RETURNING id",
+      [f.project.id, groundLine],
+    );
+    const remeasure = { ...initialMeasurement, version: 2, taskId: task.id };
+    await assert.rejects(
+      inventory.measure(
+        f.nursery,
+        batch.id,
+        { ...remeasure, groundMinCm: undefined, groundMaxCm: undefined },
+        unique(),
+      ),
+    );
+    assert.equal(
+      (await inventory.detail(f.nursery, batch.id)).measurements.length,
+      1,
+    );
+    await inventory.measure(
+      f.nursery,
+      batch.id,
+      { ...remeasure, heightMaxM: 6 },
+      unique(),
+    );
+    assert(!(await inventory.tasks(f.nursery)).some((t) => t.id === task.id));
+    const amended = await inquiry.match(f.sales, substitutionLine);
+    assert(
+      amended.alternatives.some((r) => r.id === batch.id && r.can_substitute),
+    );
+    const split = await inventory.move(
+      f.nursery,
+      batch.id,
+      {
+        version: 3,
+        action: "split",
+        quantity: 2,
+        qualifiedQuantity: 1,
+        targetPlotId: f.plot.id,
+        reason: "拆批复核",
+      },
+      unique(),
+    );
+    const child = await inventory.detail(f.nursery, split.relatedBatchId);
+    assert.deepEqual(sizes(child.batch), [12, 13, 15, 16, 2, 3, 4, 6]);
+    assert.deepEqual(sizes(child.measurements[0]), sizes(child.batch));
+    const history = (await inventory.detail(f.nursery, batch.id)).measurements;
+    assert.deepEqual(
+      history.map((m) => Number(m.height_max_m)),
+      [6, 5],
+    );
+  },
+);

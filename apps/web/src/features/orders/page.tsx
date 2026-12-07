@@ -18,7 +18,6 @@ import {
   Feedback,
   Mutation,
   Row,
-  basis,
   opt,
   post,
   stamp,
@@ -27,6 +26,10 @@ import {
   useLoad,
   yuan,
 } from "../../shared/record-forms";
+import {
+  demandSpecification,
+  measuredSpecification,
+} from "../../shared/tree-specifications";
 import { confirmationForm } from "./confirmation-form";
 export default function OrdersPage({ user }: { user: User }) {
   const { id } = useParams(),
@@ -51,7 +54,7 @@ export default function OrdersPage({ user }: { user: User }) {
     held = reservations.data ?? [];
   const batchOptions = allBatches.map((b) => ({
     value: b.id,
-    label: `${b.code} · ${b.species} ${basis[b.diameter_basis] ?? ""} ${b.diameter ?? ""}${b.unit ?? ""} · 可承诺 ${b.available} 株`,
+    label: `${b.code} · ${b.species} ${measuredSpecification(b)} · 可承诺 ${b.available} 株`,
   }));
   function reserve() {
     setAction({
@@ -63,7 +66,7 @@ export default function OrdersPage({ user }: { user: User }) {
           type: "select",
           options: (options.data?.inquiries ?? []).map((l: Row) => ({
             value: l.id,
-            label: `${l.project_code} · ${l.species} ${basis[l.measurement]} ${l.min_size}${l.unit} · ${l.quantity} 株`,
+            label: `${l.project_code} · ${l.species} ${demandSpecification(l)} · ${l.quantity} 株`,
           })),
         },
         {

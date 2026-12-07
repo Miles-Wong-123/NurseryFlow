@@ -23,26 +23,24 @@ export async function completeRemeasurement(
   const task = found(
     (
       await c.query(
-        `SELECT t.status,timezone('Asia/Shanghai',t.created_at)::date::text AS requested_on,i.species,i.measurement,i.unit,i.tree_shape,i.min_crown_m,i.min_height_m,i.min_root_ball_cm FROM sales_tasks t
-    JOIN inquiry_lines i ON i.id=t.inquiry_line_id WHERE t.id=$1 AND t.kind='remeasure' FOR UPDATE OF t`,
-        [id(taskId)],
+        `SELECT t.status,timezone('Asia/Shanghai',t.created_at)::date::text AS requested_on,
+           i.species,i.tree_shape, (actual.lower_size IS NOT NULL
+             AND (actual.canonical OR actual.size_unit=i.unit)) AS basis_measured,
+           rules.missing
+         FROM sales_tasks t JOIN inquiry_lines i ON i.id=t.inquiry_line_id
+         JOIN inventory_with_cost b ON b.id=$2
+         CROSS JOIN LATERAL measurement_range_for_basis(b,i.measurement) actual
+         CROSS JOIN LATERAL check_measured_spec(b,to_jsonb(i)) rules
+         WHERE t.id=$1 AND t.kind='remeasure' FOR UPDATE OF t`,
+        [id(taskId), batch.id],
       )
     ).rows[0],
   );
   if (task.status !== "open")
     throw new ConflictException("该复测任务已由他人完成");
-  if (
-    batch.species !== task.species ||
-    measurement.diameterBasis !== task.measurement ||
-    measurement.unit !== task.unit
-  )
-    fail("所选批次、测量口径及单位须与复测任务一致");
-  if (
-    (task.min_crown_m != null && !Number(measurement.crownMinM)) ||
-    (task.min_height_m != null && !Number(measurement.heightMinM)) ||
-    (task.min_root_ball_cm != null && !Number(measurement.plannedRootBallCm))
-  )
-    fail("请补全任务要求的冠幅、株高及计划土球实测项");
+  if (batch.species !== task.species || !task.basis_measured)
+    fail("请核对批次树种并补全复测任务要求的实测范围");
+  if (task.missing.length) fail(task.missing.join("；"));
   if (measurement.measuredOn < task.requested_on)
     fail("任务复测日期不能早于请求日期");
   if (task.tree_shape && !measurement.photoId)
