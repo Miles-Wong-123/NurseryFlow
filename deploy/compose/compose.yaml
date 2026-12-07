@@ -1,0 +1,73 @@
+name: ${COMPOSE_PROJECT_NAME:-nurseryflow}
+x-api: &api
+  image: nurseryflow-api:${APP_VERSION:?set APP_VERSION}
+  build:
+    context: ../..
+    dockerfile: deploy/images/Dockerfile
+    target: api
+  environment: &api-env
+    NODE_ENV: ${APP_ENV:-production}
+    APP_VERSION: ${APP_VERSION}
+    DATABASE_URL: postgresql://nurseryflow:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/nurseryflow
+    PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?set PUBLIC_ORIGIN}
+    ATTACHMENT_DIR: /var/lib/nurseryflow/attachments
+    TZ: Asia/Shanghai
+    BIND_ADDRESS: 0.0.0.0
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: nurseryflow
+      POSTGRES_USER: nurseryflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: Asia/Shanghai
+      PGTZ: Asia/Shanghai
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U nurseryflow -d nurseryflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  migrate:
+    <<: *api
+    command: ["pnpm", "exec", "prisma", "migrate", "deploy"]
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *api
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - attachments:/var/lib/nurseryflow/attachments
+    healthcheck:
+      test:
+        [
+          CMD,
+          node,
+          -e,
+          "fetch('http://localhost:3100/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 4s
+      retries: 18
+      start_period: 10s
+  web:
+    image: nurseryflow-web:${APP_VERSION}
+    build:
+      context: ../..
+      dockerfile: deploy/images/Dockerfile
+      target: web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8086}:8080"
+volumes:
+  database:
+  attachments:

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+env_file=${NURSERYFLOW_ENV_FILE:-"$root/.runtime/dev.env"}
+if [[ ! -r "$env_file" ]]; then echo "缺少环境文件 $env_file" >&2; exit 1; fi
+exec docker compose --env-file "$env_file" -f "$root/deploy/compose/compose.yaml" "$@"

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+root=$(cd "$(dirname "$0")/.." && pwd)
+compose="$root/scripts/compose"
+destination=${1:?用法: scripts/backup /异机挂载的备份目录}
+mkdir -p "$destination"
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+folder=$(mktemp -d "$destination/.nurseryflow-$stamp.XXXXXX")
+restart=false
+cleanup() { if $restart; then "$compose" start api >&2; fi; }
+trap cleanup EXIT
+if "$compose" ps --status running --services | grep -qx api; then restart=true; "$compose" stop -t 60 api; fi
+"$compose" exec -T db pg_dump -Fc -U nurseryflow nurseryflow > "$folder/database.dump"
+"$compose" run --rm -T --no-deps api tar -C /var/lib/nurseryflow/attachments -czf - . > "$folder/attachments.tar.gz"
+"$root/scripts/release-images" running > "$folder/images.txt"
+(cd "$folder" && shasum -a 256 database.dump attachments.tar.gz images.txt > SHA256SUMS)
+mv "$folder" "$destination/nurseryflow-$stamp"
+echo "$destination/nurseryflow-$stamp"

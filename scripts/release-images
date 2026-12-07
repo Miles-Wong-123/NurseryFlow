@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Emit only image references and immutable content IDs, never expanded credentials.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+compose="$root/scripts/compose"
+mode=${1:?expected configured or running}
+for service in api web db; do
+  case "$mode" in
+    configured)
+      reference=$("$compose" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service")
+      image_id=$(docker image inspect --format '{{.Id}}' "$reference")
+      ;;
+    running)
+      container=$("$compose" ps --all --quiet "$service")
+      reference=$(docker container inspect --format '{{.Config.Image}}' "$container")
+      image_id=$(docker container inspect --format '{{.Image}}' "$container")
+      ;;
+    *) echo '未知模式' >&2; exit 2;;
+  esac
+  printf '%s %s %s\n' "$service" "$reference" "$image_id"
+done

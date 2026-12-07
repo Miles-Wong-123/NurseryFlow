@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+umask 077
+mkdir -p .runtime
+export NURSERYFLOW_ENV_FILE
+NURSERYFLOW_ENV_FILE=$(mktemp "$root/.runtime/e2e-XXXXXX")
+suffix=$(openssl rand -hex 5)
+port=${TEST_PORT:-8087}
+export TEST_ORIGIN="http://127.0.0.1:$port"
+export TEST_INITIAL_PASSWORD
+TEST_INITIAL_PASSWORD=$(openssl rand -hex 16)
+cat > "$NURSERYFLOW_ENV_FILE" <<ENV
+COMPOSE_PROJECT_NAME=nurseryflow-test-$suffix
+APP_VERSION=dev
+APP_ENV=test
+PUBLIC_ORIGIN=$TEST_ORIGIN
+HTTP_PORT=$port
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+DEV_INITIAL_PASSWORD=$TEST_INITIAL_PASSWORD
+ENV
+cleanup() { ./scripts/compose down -v >/dev/null; rm -f "$NURSERYFLOW_ENV_FILE"; }
+trap cleanup EXIT
+./scripts/dev-up
+export TEST_EVIDENCE_PATH="$root/.runtime/acceptance.json"
+pnpm test:e2e

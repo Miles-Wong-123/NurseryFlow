@@ -1,0 +1,5 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+// The versioned SQL migrations own the schema, including views and row-level invariants.

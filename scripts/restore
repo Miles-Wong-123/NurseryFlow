@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+compose="$root/scripts/compose"
+folder=${1:?用法: 指定独立环境文件后执行 scripts/restore 备份目录}
+: "${NURSERYFLOW_ENV_FILE:?恢复必须明确指定隔离环境文件}"
+(cd "$folder" && shasum -a 256 -c SHA256SUMS)
+if ! diff -u "$folder/images.txt" <("$root/scripts/release-images" configured); then echo '备份版本或镜像摘要不符，请先准备原版本镜像' >&2; exit 1; fi
+"$compose" up -d --wait db
+if "$compose" ps --status running --services | grep -qx api; then echo '目标 API 正在运行，请使用独立的空环境' >&2; exit 1; fi
+tables=$("$compose" exec -T db psql -U nurseryflow -d nurseryflow -Atc "SELECT count(*) FROM pg_tables WHERE schemaname='public'")
+[[ "$tables" = 0 ]] || { echo '目标数据库非空，已停止恢复' >&2; exit 1; }
+"$compose" run --rm -T --no-deps api sh -ec 'test -z "$(ls -A /var/lib/nurseryflow/attachments)"'
+"$compose" exec -T db pg_restore --single-transaction --exit-on-error -U nurseryflow -d nurseryflow < "$folder/database.dump"
+"$compose" run --rm -T --no-deps api tar -C /var/lib/nurseryflow/attachments -xzf - < "$folder/attachments.tar.gz"
+"$compose" up -d --wait

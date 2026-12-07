@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Rehearse deployment, migration failure and recovery in two temporary Compose projects."""
+import argparse
+import hashlib
+import json
+import os
+import pty
+import re
+import secrets
+import select
+import signal
+import socket
+import ssl
+import struct
+import subprocess
+import tempfile
+import time
+import uuid
+import zlib
+from pathlib import Path
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPOSE = str(ROOT / "scripts/compose")
+FIXTURE = r"""
+BEGIN;
+SELECT id AS actor FROM app_user WHERE username='admin' \gset
+INSERT INTO plots(code,name,location,manager) VALUES ('OPS-PLOT','演练地块','隔离环境','测试管理员') RETURNING id AS plot \gset
+INSERT INTO batches(code,plot_id,species,source,planted_on,manager,ready_date,on_hand,qualified,unit_cost_cents)
+VALUES ('OPS-BATCH',:'plot','朴树','演练样本',current_date,'测试管理员',current_date,30,20,3500) RETURNING id AS batch \gset
+INSERT INTO inventory_ledger(batch_id,action,on_hand_delta,qualified_delta,reason,operator_id)
+VALUES (:'batch','plant',30,20,'恢复核对用合成记录',:'actor');
+INSERT INTO measurements(batch_id,measured_on,observed_quantity,qualified,diameter,diameter_basis,unit,tree_shape,operator_id)
+VALUES (:'batch',current_date,30,20,12,'dbh','cm','全冠',:'actor');
+INSERT INTO customers(name,owner_id) VALUES ('演练客户',:'actor') RETURNING id AS customer \gset
+INSERT INTO projects(customer_id,name,owner_id,source,delivery_location)
+VALUES (:'customer','演练项目',:'actor','合成样本','园区') RETURNING id AS project \gset
+INSERT INTO quotes(project_id,customer_name,project_name,delivery_location,version,status,valid_until,terms,service_scope,
+ term_days,total_cents,net_cents,estimated_cost_cents,rule_snapshot,exceptions,author_id)
+VALUES (:'project','演练客户','演练项目','园区',1,'published',current_date,'现款','供苗',0,100000,100000,35000,'{}','{}',:'actor') RETURNING id AS quote \gset
+INSERT INTO quote_lines(quote_id,position,kind,description,spec,quantity,unit_price_cents,tax_bps,total_cents,net_cents,estimated_cost_cents,cost_basis)
+VALUES (:'quote',1,'tree','朴树','{}',10,10000,0,100000,100000,35000,'模拟成本') RETURNING id AS quoted_line \gset
+INSERT INTO orders(code,project_id,quote_id,customer_confirmation,contract_ref,delivery_date,created_by)
+VALUES ('OPS-ORDER',:'project',:'quote','模拟签章','OPS-CONTRACT',current_date,:'actor') RETURNING id AS ord \gset
+INSERT INTO order_lines(order_id,quote_line_id,quantity,unit_price_cents,tax_bps)
+VALUES (:'ord',:'quoted_line',10,10000,0) RETURNING id AS ordered_line \gset
+INSERT INTO allocations(order_line_id,batch_id,quantity,shipped,unit_cost_cents)
+VALUES (:'ordered_line',:'batch',10,0,3500);
+INSERT INTO milestones(order_id,name,amount_cents,due_date,trigger_condition,triggered_at)
+VALUES (:'ord','全额',100000,current_date,'contract',now()) RETURNING id AS node \gset
+INSERT INTO payments(customer_id,received_on,reference,amount_cents,author_id)
+VALUES (:'customer',current_date,'OPS-PAYMENT',40000,:'actor') RETURNING id AS payment \gset
+INSERT INTO payment_allocations(payment_id,milestone_id,amount_cents,reason,author_id)
+VALUES (:'payment',:'node',40000,'演练核销',:'actor');
+COMMIT;
+SELECT :'ord',:'batch';
+"""
+
+def run(args, env=None, data=None, check=True):
+    result = subprocess.run([str(a) for a in args], input=data, env=env, capture_output=True, timeout=240)
+    if check and result.returncode:
+        raise RuntimeError(result.stderr.decode(errors="replace")[-2500:] or result.stdout.decode(errors="replace")[-1500:])
+    return result
+
+def port():
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+def compose_env(directory, project, version, origin):
+    path = directory / (project + ".env")
+    path.write_text(f"COMPOSE_PROJECT_NAME={project}\nAPP_ENV=production\nAPP_VERSION={version}\n"
+                    f"PUBLIC_ORIGIN={origin}\nHTTP_PORT={port()}\nPOSTGRES_PASSWORD={secrets.token_hex(24)}\n")
+    env = os.environ.copy()
+    for key in ("COMPOSE_PROJECT_NAME","APP_ENV","APP_VERSION","PUBLIC_ORIGIN","HTTP_PORT","POSTGRES_PASSWORD","DEV_INITIAL_PASSWORD"):
+        env.pop(key, None)
+    env["NURSERYFLOW_ENV_FILE"] = str(path)
+    return env
+
+def bootstrap(env, password):
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execve(COMPOSE, [COMPOSE, "exec","api","node","dist/modules/identity/cli.js","bootstrap-admin"],env)
+    output = b""
+    try:
+        for expected, answer in [("输入时隐藏",password),("再次输入",password),("首管理员已创建",None)]:
+            deadline = time.monotonic()+25
+            while expected.encode() not in output:
+                if time.monotonic()>=deadline: raise RuntimeError("首管理员终端初始化超时")
+                if select.select([fd],[],[],.2)[0]: output += os.read(fd,8192)
+            if answer: os.write(fd,answer.encode()+b"\n")
+        if password.encode() in output: raise RuntimeError("终端意外显示临时密码")
+    except BaseException:
+        os.kill(pid,signal.SIGTERM)
+        os.waitpid(pid,0)
+        raise
+    else:
+        _, status=os.waitpid(pid,0)
+    finally:
+        os.close(fd)
+    if os.waitstatus_to_exitcode(status)!=0: raise RuntimeError("首管理员初始化失败")
+
+def tls_proxy(directory,project,tls_port):
+    config = directory / "tls.conf"
+    config.write_text("""server { listen 443 ssl; server_name localhost;
+    ssl_certificate /etc/ops/cert.pem; ssl_certificate_key /etc/ops/key.pem;
+    location / { proxy_pass http://web:8080; proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto https; proxy_set_header X-Forwarded-For $remote_addr; } }
+""")
+    run(["docker","run","-d","--name",project+"-tls","--network",project+"_default",
+         "-p",f"127.0.0.1:{tls_port}:443","-v",f"{directory}:/etc/ops:ro",
+         "-v",f"{config}:/etc/nginx/conf.d/default.conf:ro","nginx:stable-alpine"])
+
+class Client:
+    def __init__(self, origin, cert):
+        self.origin, self.ctx = origin, ssl.create_default_context(cafile=str(cert))
+        self.cookie, self.csrf = "", ""
+    def request(self, path, data=None, content_type="application/json"):
+        body = json.dumps(data).encode() if isinstance(data,dict) else data
+        headers = {"Origin":self.origin,"Cookie":self.cookie,"X-CSRF-Token":self.csrf}
+        if body is not None: headers["Content-Type"]=content_type
+        req=Request(self.origin+path,data=body,headers=headers)
+        with urlopen(req,context=self.ctx,timeout=10) as res:
+            new_cookie=res.getheader("set-cookie")
+            if new_cookie:
+                assert "Secure" in new_cookie and "HttpOnly" in new_cookie
+                self.cookie=new_cookie.split(";")[0]
+            return res.read()
+    def api(self, path, data=None):
+        return json.loads(self.request("/api/v1"+path,data))
+    def login(self,password):
+        result=self.api("/auth/login",{"username":"admin","password":password})
+        self.csrf=result["csrfToken"]
+        return result["user"]
+    def ready(self):
+        deadline=time.monotonic()+45
+        while time.monotonic()<deadline:
+            try:
+                if self.api("/health/ready")["status"]=="ready": return
+            except (HTTPError,URLError,OSError): pass
+            time.sleep(.5)
+        raise RuntimeError("HTTPS 就绪检查超时")
+
+def png():
+    def chunk(kind,body):
+        return struct.pack(">I",len(body))+kind+body+struct.pack(">I",zlib.crc32(kind+body))
+    return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",1,1,8,2,0,0,0))+
+            chunk(b"IDAT",zlib.compress(b"\x00\x55\x82\x50"))+chunk(b"IEND",b""))
+
+def snapshot(client,order,batch,download):
+    o=client.api("/orders/"+order)
+    b=client.api("/inventory/batches/"+batch)
+    f=client.api("/finance/orders/"+order)
+    row=b["batch"]
+    return dict(order=o["order"]["code"],ordered=int(o["lines"][0]["quantity"]),batch=row["code"],
+                onHand=row["on_hand"],qualified=row["qualified"],locked=row["locked"],available=row["available"],
+                stockEntries=len(b["ledger"]),inbound=int(b["ledger"][0]["on_hand_delta"]),
+                receivable=int(f["nodes"][0]["amount_cents"]),allocated=int(f["nodes"][0]["paid_cents"]),
+                balance=int(f["nodes"][0]["balance_cents"]),sha256=hashlib.sha256(client.request(download)).hexdigest())
+
+def exercise(directory,version):
+    suffix=uuid.uuid4().hex[:10]
+    source,target="nurseryflow-ops-"+suffix,"nurseryflow-restore-"+suffix
+    stable,failed="ops-"+suffix+"-v1","ops-"+suffix+"-v2"
+    source_port,target_port=port(),port()
+    source_origin,target_origin=f"https://localhost:{source_port}",f"https://localhost:{target_port}"
+    env=compose_env(directory,source,stable,source_origin)
+    restored_env=compose_env(directory,target,stable,target_origin)
+    certs=directory/"tls";certs.mkdir()
+    run(["openssl","req","-x509","-newkey","rsa:2048","-nodes","-days","2","-subj","/CN=localhost",
+         "-addext","subjectAltName=DNS:localhost","-keyout",certs/"key.pem","-out",certs/"cert.pem"])
+    tags=[]
+    try:
+        for app in ("api","web"):
+            tag=f"nurseryflow-{app}:{stable}"
+            run(["docker","tag",f"nurseryflow-{app}:{version}",tag]);tags.append(tag)
+        image_ids={name:run(["docker","image","inspect","--format","{{.Id}}",name]).stdout.decode().strip() for name in tags}
+        run([COMPOSE,"up","--no-build","-d","--wait"],env)
+        tls_proxy(certs,source,source_port)
+        client=Client(source_origin,certs/"cert.pem");client.ready()
+        assert b"<html" in client.request("/")
+        db_id=run([COMPOSE,"ps","-q","db"],env).stdout.decode().strip()
+        bindings=json.loads(run(["docker","inspect","--format","{{json .HostConfig.PortBindings}}",db_id]).stdout)
+        assert not bindings
+        denied=run([COMPOSE,"exec","-T","api","node","dist/modules/identity/cli.js","seed-dev"],env,check=False)
+        assert denied.returncode and "演示种子仅用于".encode() in denied.stderr+denied.stdout
+        temporary,permanent=secrets.token_hex(16),secrets.token_hex(16)
+        bootstrap(env,temporary)
+        assert client.login(temporary)["mustChangePassword"]
+        changed=client.api("/auth/password",{"currentPassword":temporary,"newPassword":permanent})
+        client.csrf=changed["csrfToken"];assert not changed["user"]["mustChangePassword"]
+        print("HTTPS 登录、生产初始化、改密和数据库内网检查通过",flush=True)
+        ids=run([COMPOSE,"exec","-T","db","psql","-qAt","-v","ON_ERROR_STOP=1","-U","nurseryflow","-d","nurseryflow"],env,FIXTURE.encode())
+        order,batch=ids.stdout.decode().strip().split("|")
+        boundary=uuid.uuid4().hex
+        body=(f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"proof.png\"\r\n"
+              f"Content-Type: image/png\r\n\r\n").encode()+png()+f"\r\n--{boundary}--\r\n".encode()
+        file=json.loads(client.request("/api/v1/attachments/contract/"+order,body,"multipart/form-data; boundary="+boundary))
+        download=file["downloadUrl"]
+        original=snapshot(client,order,batch,download)
+        assert list(original.values())==["OPS-ORDER",10,"OPS-BATCH",30,20,10,10,1,30,100000,40000,60000,hashlib.sha256(png()).hexdigest()]
+        run([COMPOSE,"up","--no-build","-d","--force-recreate","--no-deps","--wait","api","web"],env)
+        # Refresh nginx's resolved upstream after recreating web.
+        run(["docker","restart",source+"-tls"]);client.ready()
+        assert original==snapshot(client,order,batch,download)
+        backup_root=directory/"backups"
+        run([ROOT/"scripts/backup",backup_root],env)
+        sets=list(backup_root.glob("nurseryflow-*"));assert len(sets)==1
+        client.ready()
+        print("重建应用后数据完整，一致备份集已生成",flush=True)
+        migration=directory/"candidate";migration.mkdir()
+        name="209901010001_rehearsal_failure"
+        (migration/"migration.sql").write_text("BEGIN; CREATE TABLE rehearsal_candidate(id integer); SELECT 1 / 0; COMMIT;\n")
+        (migration/"Dockerfile").write_text(f"FROM nurseryflow-api:{stable}\nCOPY --chmod=0555 migration.sql /app/apps/api/prisma/migrations/{name}/migration.sql\n")
+        bad_image="nurseryflow-api:"+failed
+        run(["docker","build","-q","-t",bad_image,migration]);tags.append(bad_image)
+        failed_env=env.copy();failed_env["APP_VERSION"]=failed
+        candidate=run([COMPOSE,"run","--rm","--no-deps","-T","migrate"],failed_env,check=False)
+        diagnostic=candidate.stdout+candidate.stderr
+        if not candidate.returncode or name.encode() not in diagnostic:
+            raise RuntimeError('候选版本未执行预设迁移：'+diagnostic.decode(errors='replace')[-1500:])
+        state=run([COMPOSE,"exec","-T","db","psql","-qAt","-U","nurseryflow","-d","nurseryflow","-c",
+                   "SELECT to_regclass('public.rehearsal_candidate') IS NULL AND EXISTS (SELECT 1 FROM _prisma_migrations "
+                   f"WHERE migration_name='{name}' AND finished_at IS NULL)"],env)
+        assert state.stdout.strip()==b"t"
+        assert original==snapshot(client,order,batch,download)
+        print("候选迁移按预期失败，旧版继续读取演练订单和附件",flush=True)
+        # Use the original release tag with a different image to verify content-ID checks.
+        run(["docker","tag",bad_image,tags[0]])
+        try:
+            rejected=run([ROOT/"scripts/restore",sets[0]],restored_env,check=False)
+            if not rejected.returncode or "镜像摘要不符".encode() not in rejected.stdout+rejected.stderr:
+                raise RuntimeError("恢复入口未拒绝镜像摘要不匹配的备份")
+            assert not run([COMPOSE,"ps","-aq"],restored_env).stdout.strip()
+        finally:
+            run(["docker","tag",image_ids[tags[0]],tags[0]])
+        started=time.monotonic()
+        run([ROOT/"scripts/restore",sets[0]],restored_env)
+        tls_proxy(certs,target,target_port)
+        restored=Client(target_origin,certs/"cert.pem");restored.ready();assert not restored.login(permanent)["mustChangePassword"]
+        actual=snapshot(restored,order,batch,download);assert actual==original
+        seconds=round(time.monotonic()-started,1)
+        run([COMPOSE,"stop","db"],restored_env)
+        try:
+            assert restored.api("/health/live")["status"]=="up"
+        except (OSError,HTTPError,URLError) as failure:
+            api_id=run([COMPOSE,"ps","--all","-q","api"],restored_env).stdout.decode().strip()
+            state=run(["docker","inspect","--format","{{.RestartCount}} restarts, {{.State.Status}}",api_id]).stdout.decode().strip()
+            logs=run([COMPOSE,"logs","--tail","150","api"],restored_env).stdout
+            idle_error=b"Unhandled 'error' event" in logs or b"unhandled 'error' event" in logs
+            raise RuntimeError(f"数据库停止后存活探针失败，API {state}，未处理连接池异常 {idle_error}") from failure
+        try:
+            restored.api("/health/ready")
+        except HTTPError as unavailable:
+            assert unavailable.code==503
+        else:
+            raise RuntimeError("数据库停止时就绪探针仍报告成功")
+        run([COMPOSE,"start","db"],restored_env)
+        restored.ready()
+        assert snapshot(restored,order,batch,download)==original
+        print(json.dumps({"recoveryPoint":sets[0].name,"restoreSeconds":seconds,"inputVersion":version,"images":image_ids,
+                         "orderId":order,"batchId":batch,"restored":actual},ensure_ascii=False,indent=2))
+    finally:
+        for project,conf in [(source,env),(target,restored_env)]:
+            run(["docker","rm","-f",project+"-tls"],check=False)
+            run([COMPOSE,"down","--volumes","--remove-orphans"],conf,check=False)
+        if tags: run(["docker","image","rm",*tags],check=False)
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser(description="用临时 Docker 卷和合成台账复核 HTTPS 发布与恢复。")
+    parser.add_argument("--version",default="dev",help="已有 nurseryflow-api 与 nurseryflow-web 镜像标签")
+    args=parser.parse_args()
+    if not re.fullmatch(r"[\w][\w.-]{0,127}",args.version):parser.error("镜像版本格式无效")
+    os.umask(0o077)
+    scratch=ROOT/".runtime";scratch.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="operations-",dir=scratch) as tmp:
+        exercise(Path(tmp),args.version)

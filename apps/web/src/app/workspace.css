@@ -1,0 +1,287 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  color: #20352d;
+  background: #f5f6f2;
+  font-family:
+    Inter,
+    system-ui,
+    -apple-system,
+    "PingFang SC",
+    sans-serif;
+}
+.workspace {
+  display: flex;
+  min-height: 100vh;
+}
+.sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  width: 218px;
+  flex: 0 0 218px;
+  background: #123b31;
+  color: #fff;
+  padding: 0 14px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -1px;
+  padding: 28px 10px 38px;
+}
+.brand-icon {
+  width: 34px;
+  height: 34px;
+  background: #c7dfad;
+  border-radius: 10px;
+  color: #184735;
+  display: grid;
+  place-items: center;
+}
+.workspace nav,
+.ant-drawer nav {
+  display: grid;
+  gap: 5px;
+}
+.workspace nav a,
+.ant-drawer nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  color: #d3e3da;
+  border-radius: 7px;
+  text-decoration: none;
+  font-size: 14px;
+}
+.workspace nav a.active,
+.ant-drawer nav a.active {
+  background: #315448;
+  color: white;
+  font-weight: 650;
+}
+.workspace nav a:hover,
+.ant-drawer nav a:hover {
+  background: #24493d;
+}
+.canvas {
+  flex: 1;
+  min-width: 0;
+}
+.topbar {
+  background: #fff;
+  border-bottom: 1px solid #dee5dd;
+  min-height: 64px;
+  padding: 12px clamp(16px, 3vw, 44px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.crumb {
+  color: #4a5f54;
+  font-size: 13px;
+}
+.crumb i {
+  font-style: normal;
+  color: #a7b5ab;
+  margin: 0 8px;
+}
+.user-badge {
+  margin-left: auto;
+  font-size: 13px;
+  color: #52655a;
+}
+.content {
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: clamp(16px, 3.1vw, 48px);
+  min-width: 0;
+}
+.mobile-menu {
+  display: none;
+}
+.page-heading,
+.list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.page-heading {
+  margin-bottom: 24px;
+}
+.date-label {
+  font-size: 13px;
+  color: #62756b;
+}
+.page-heading h1 {
+  font-size: clamp(27px, 3vw, 38px);
+  line-height: 1.3;
+  margin: 8px 0 0;
+  letter-spacing: -1px;
+}
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 13px;
+}
+.metric {
+  background: #fff;
+  border: 1px solid #dae2d9;
+  border-radius: 12px;
+  display: grid;
+  padding: 18px;
+  gap: 22px;
+  text-decoration: none;
+  color: inherit;
+  transition: border-color 0.15s;
+}
+.metric:hover {
+  border-color: #559176;
+  color: #20563e;
+}
+.metric > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 13px;
+}
+.metric strong {
+  font-variant-numeric: tabular-nums;
+  font-size: 30px;
+  letter-spacing: -1px;
+}
+.metric small {
+  font-size: 12px;
+  margin-left: 6px;
+  font-weight: 450;
+}
+.metric-primary {
+  background: #dcebcf;
+  border-color: #c8d9bc;
+}
+.work-list {
+  margin-top: 26px;
+  border: 1px solid #dbe2da;
+  border-radius: 12px;
+  background: white;
+  padding: 20px;
+}
+.list-heading h2 {
+  font-size: 19px;
+  margin: 0;
+}
+.list-heading {
+  margin-bottom: 13px;
+}
+.work-row {
+  min-height: 66px;
+  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-top: 1px solid #edf0eb;
+  color: inherit;
+  text-decoration: none;
+}
+.work-row small {
+  display: block;
+  color: #6c7d73;
+  margin-top: 3px;
+}
+.work-row > .anticon {
+  margin-left: auto;
+}
+.task-category {
+  font-size: 12px;
+  color: #346344;
+  background: #ebf2e6;
+  border-radius: 5px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+.session-loading {
+  min-height: 70vh;
+  display: grid;
+  place-items: center;
+}
+.ant-table-wrapper {
+  min-width: 0;
+}
+.ant-table-content {
+  overflow-x: auto;
+}
+.ant-card,
+.ant-card-body,
+.ant-space-item {
+  max-width: 100%;
+}
+@media (max-width: 790px) {
+  .sidebar {
+    display: none;
+  }
+  .mobile-menu {
+    display: inline-flex;
+  }
+  .content {
+    padding: 16px 12px;
+  }
+  .metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .metric {
+    padding: 14px;
+  }
+  .topbar {
+    gap: 8px;
+    padding: 10px;
+  }
+  .crumb {
+    font-size: 12px;
+  }
+  .user-badge {
+    font-size: 12px;
+  }
+  .work-list {
+    padding: 14px;
+  }
+  .content .ant-form-inline {
+    gap: 8px;
+  }
+  .ant-drawer .brand {
+    padding: 20px;
+  }
+  .ant-drawer nav {
+    padding: 0 12px;
+  }
+}
+
+.project-profit {
+  padding: 16px 0;
+  border-top: 1px solid #e6ebe5;
+}
+.project-profit small,
+.project-profit dt {
+  color: #607469;
+  font-size: 12px;
+}
+.project-profit dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  margin: 12px 0;
+}
+.project-profit dd {
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.profit-orders {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}

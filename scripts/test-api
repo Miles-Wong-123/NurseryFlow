@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+name="nurseryflow-unit-$(openssl rand -hex 5)"
+password=$(openssl rand -hex 24)
+docker run --rm -d --name "$name" -p 127.0.0.1::5432 -e POSTGRES_USER=nurseryflow -e POSTGRES_DB=nurseryflow_test -e POSTGRES_PASSWORD="$password" postgres:17-alpine > /dev/null
+trap 'docker rm -f "$name" >/dev/null' EXIT
+for i in {1..45}; do docker exec "$name" pg_isready -U nurseryflow -d nurseryflow_test >/dev/null 2>&1 && break; sleep 1; done
+port=$(docker port "$name" 5432/tcp | sed -n 's/^127.0.0.1://p')
+export DATABASE_URL="postgresql://nurseryflow:$password@127.0.0.1:$port/nurseryflow_test"
+export TEST_DATABASE_URL="$DATABASE_URL"
+pnpm --filter @nurseryflow/api migrate
+pnpm test

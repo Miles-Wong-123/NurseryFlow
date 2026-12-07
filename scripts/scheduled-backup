@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Intended for a production timer with the off-host backup filesystem mounted.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+: "${NURSERYFLOW_ENV_FILE:?指定生产配置文件}"
+target=${1:?指定独立挂载的异机备份路径}
+mountpoint -q "$target" || { echo "备份路径尚未挂载，已停止" >&2; exit 1; }
+"$root/scripts/backup" "$target"
+# Retain complete sets for 30 days. Leave unknown or incomplete directories for review.
+find "$target" -mindepth 1 -maxdepth 1 -type d -mtime +30 -name 'nurseryflow-????????T??????Z' -exec sh -c '
+  for dir do
+    if [ -f "$dir/SHA256SUMS" ] && (cd "$dir" && shasum -a 256 -c SHA256SUMS >/dev/null); then rm -r -- "$dir"; fi
+  done
+' sh {} +

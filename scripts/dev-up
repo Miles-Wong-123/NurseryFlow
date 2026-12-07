@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+umask 077
+mkdir -p .runtime
+export NURSERYFLOW_ENV_FILE="${NURSERYFLOW_ENV_FILE:-$root/.runtime/dev.env}"
+if [[ ! -e "$NURSERYFLOW_ENV_FILE" ]]; then
+  port=${NURSERYFLOW_DEV_PORT:-8086}
+  cat > "$NURSERYFLOW_ENV_FILE" <<ENV
+COMPOSE_PROJECT_NAME=nurseryflow-dev
+APP_ENV=development
+APP_VERSION=dev
+PUBLIC_ORIGIN=http://127.0.0.1:$port
+HTTP_PORT=$port
+POSTGRES_PASSWORD=$(openssl rand -hex 24)
+DEV_INITIAL_PASSWORD=$(openssl rand -hex 12)
+ENV
+fi
+# Load only the generated credentials as values, never execute environment files.
+value() { sed -n "s/^$1=//p" "$NURSERYFLOW_ENV_FILE" | tail -1; }
+[[ "$(value APP_ENV)" =~ ^(development|test)$ ]] || { echo 'dev-up 仅支持开发或测试环境' >&2; exit 1; }
+./scripts/compose up -d --build --wait
+DEV_INITIAL_PASSWORD="$(value DEV_INITIAL_PASSWORD)" ./scripts/compose exec -T -e DEV_INITIAL_PASSWORD api node dist/modules/identity/cli.js seed-dev
+./scripts/compose exec -T api node dist/development/seed.js
+echo "访问 $(value PUBLIC_ORIGIN)；账号 admin / boss / sales / nursery / finance。"
+echo "首次登录密码保存在 $NURSERYFLOW_ENV_FILE 的 DEV_INITIAL_PASSWORD 字段。"

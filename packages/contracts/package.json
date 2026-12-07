@@ -1,0 +1,17 @@
+{
+  "name": "@nurseryflow/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "types": "src/index.ts",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc src/index.ts --outDir dist --target es2022 --module commonjs --skipLibCheck"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3"
+  },
+  "files": [
+    "dist",
+    "src"
+  ]
+}

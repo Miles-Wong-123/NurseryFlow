@@ -1,0 +1,298 @@
+.nf-login {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 0.97fr) minmax(0, 1.03fr);
+  background: #f9faf6;
+  color: #20352d;
+  font-family: Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.nf-login * {
+  box-sizing: border-box;
+}
+.nf-login-visual {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(32px, 5vw, 80px);
+  overflow: hidden;
+  color: #fff;
+  isolation: isolate;
+  background: #274635;
+}
+/* Woodland photograph from https://images.unsplash.com/photo-1448375240586-882707db888b */
+.nf-login-visual::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(15, 37, 28, 0.3),
+      transparent 44%,
+      rgba(12, 35, 23, 0.83)
+    ),
+    url("./woodland.webp") center/cover;
+}
+.nf-login-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #fff;
+  font-weight: 650;
+  font-size: 24px;
+  letter-spacing: -1.1px;
+}
+.nf-brand-mark {
+  position: relative;
+  width: 28px;
+  height: 28px;
+}
+.nf-brand-mark i,
+.nf-brand-mark b {
+  position: absolute;
+  display: block;
+  background: currentColor;
+  width: 14px;
+  height: 22px;
+  border-radius: 14px 0 14px 0;
+}
+.nf-brand-mark i {
+  top: 1px;
+  right: 2px;
+}
+.nf-brand-mark b {
+  width: 10px;
+  height: 15px;
+  bottom: 2px;
+  left: 2px;
+  transform: rotate(-72deg);
+  opacity: 0.78;
+}
+.nf-visual-title {
+  font-size: clamp(42px, 4vw, 72px);
+  font-weight: 550;
+  letter-spacing: 0.03em;
+  line-height: 1.3;
+}
+.nf-visual-title span {
+  display: block;
+  font-size: 15px;
+  letter-spacing: 0.11em;
+  font-weight: 450;
+  margin-top: 14px;
+  color: #eaf0e8;
+}
+.nf-login-panel {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+  padding: 50px 35px;
+}
+.nf-login-form {
+  width: min(100%, 372px);
+}
+.nf-login-form h1 {
+  font-size: clamp(31px, 2.8vw, 42px);
+  line-height: 1.3;
+  color: #20352d;
+  letter-spacing: -0.025em;
+  margin: 0;
+}
+.nf-login-hint {
+  margin: 12px 0 38px;
+  color: #56645b;
+  font-size: 15px;
+  line-height: 1.6;
+}
+.nf-login-field {
+  margin-bottom: 22px;
+}
+.nf-login-field label {
+  display: block;
+  color: #263a30;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.5;
+  margin-bottom: 9px;
+}
+.nf-login-field input {
+  width: 100%;
+  height: 48px;
+  border: 1px solid #c9d1c7;
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+  font-size: 15px;
+  padding: 0 14px;
+  color: #1c3026;
+  caret-color: #326447;
+}
+.nf-login-field input::placeholder {
+  color: #818c82;
+}
+.nf-login input:focus-visible,
+.nf-login button:focus-visible {
+  outline: 3px solid #779b65;
+  outline-offset: 3px;
+}
+.nf-secret {
+  position: relative;
+}
+.nf-secret input {
+  padding-right: 50px;
+}
+.nf-reveal {
+  position: absolute;
+  right: 2px;
+  top: 2px;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+  color: #56645b;
+  border: 0;
+  cursor: pointer;
+  font-size: 18px;
+}
+.nf-account-chip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #365641;
+  font-size: 14px;
+  margin: -14px 0 20px;
+}
+.nf-login-submit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: 29px;
+  height: 49px;
+  padding: 0 17px;
+  border: 0;
+  border-radius: 8px;
+  color: white;
+  background: #27523b;
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+.nf-login-submit:hover {
+  background: #1c412e;
+}
+.nf-login-submit:disabled,
+.nf-login-switch:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.nf-login-switch {
+  background: transparent;
+  color: #31553e;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+  display: block;
+  margin: 16px auto 0;
+  padding: 8px;
+  font: inherit;
+  font-size: 14px;
+}
+.nf-login-help,
+.nf-login-error {
+  line-height: 1.5;
+  font-size: 13px;
+}
+.nf-login-help {
+  color: #657169;
+  margin: 17px 0 0;
+}
+.nf-login-error {
+  color: #993621;
+  background: #f9ece6;
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.nf-account-page {
+  min-width: 0;
+}
+.nf-account-page .ant-table-cell {
+  overflow-wrap: anywhere;
+}
+.nf-account-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 12px 0 20px;
+}
+.nf-accounts-mobile {
+  display: none;
+}
+.nf-accounts-mobile article {
+  padding: 15px 2px;
+  border-bottom: 1px solid #dce3db;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+}
+.nf-accounts-mobile small {
+  color: #677369;
+}
+.nf-account-log {
+  list-style: none;
+  padding: 0;
+}
+.nf-account-log li {
+  border-bottom: 1px solid #dce3db;
+  padding: 15px 0;
+}
+.nf-account-log time,
+.nf-account-log code {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.nf-account-log pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f5f7f3;
+  border-radius: 5px;
+  padding: 12px;
+}
+@media (max-width: 740px) {
+  .nf-login {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+  .nf-login-visual {
+    min-height: 135px;
+    flex-direction: row;
+    align-items: center;
+    padding: 26px max(24px, 6vw);
+  }
+  .nf-login-brand {
+    font-size: 22px;
+  }
+  .nf-visual-title {
+    font-size: 19px;
+    letter-spacing: 0;
+  }
+  .nf-visual-title span {
+    display: none;
+  }
+  .nf-login-panel {
+    align-items: start;
+    padding: 44px max(24px, 6vw);
+  }
+  .nf-login-hint {
+    margin: 10px 0 28px;
+  }
+  .nf-accounts-desktop {
+    display: none;
+  }
+  .nf-accounts-mobile {
+    display: block;
+  }
+}
